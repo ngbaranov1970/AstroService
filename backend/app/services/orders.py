@@ -64,13 +64,13 @@ class NotForSaleError(OrderError):
 PRICES: dict[ReportType, int] = {
     # 149 ₽ — решение владельца 15.10.2026 (docs/sales-policy.md). Сумма
     # заказа фиксируется при создании: ждущие оплаты заказы новая цена не меняет.
-    ReportType.VIP_NATAL: 14_900,
+    ReportType.VIP_NATAL: 39_900,
     # 390 ₽ — пересчитано от прежнего якоря 290 ₽ за полный натал: совместимость
     # дороже одиночного разбора, но остаётся в том же ряду цен.
-    ReportType.PAIR_FULL: 14_900,
+    ReportType.PAIR_FULL: 49_900,
     # Пара из VK-бота с ручной вычиткой. 1 ₽ — на время сверки цепочки на проде.
     # TODO: вернуть 39_000 (как у разбора в приложении) после ручного прохода.
-    ReportType.VIP_PAIR: 39_000,
+    ReportType.VIP_PAIR: 49_900,
 }
 
 # Что человек видит в форме оплаты и в выписке банка. Персональных данных
@@ -113,7 +113,7 @@ def is_for_sale(report_type: ReportType) -> bool:
 # что их пишет один слой (api/routes/orders.py, фронт), а читает другой
 # (web/routes/pay.py), и разъехавшись, они молча перестанут совпадать.
 BACK_APP = "app"  # веб-фронт на Vue: возвращаем редиректом в /app/
-BACK_VK = "vk"    # Mini App: ссылкой vk.ru/app<id>, редирект туда не годится
+BACK_VK = "vk"  # Mini App: ссылкой vk.ru/app<id>, редирект туда не годится
 
 
 def payment_url(token: str, report_type: ReportType) -> str | None:
@@ -265,9 +265,10 @@ async def get_or_create_order(
         conflicting = await find_open()
         if conflicting is not None:
             logger.info(
-                "Заказ на «%s» (карта %s, пара %s) уже завёл параллельный "
-                "запрос — беру его",
-                report_type.value, chart_id, pair_id,
+                "Заказ на «%s» (карта %s, пара %s) уже завёл параллельный запрос — беру его",
+                report_type.value,
+                chart_id,
+                pair_id,
             )
             return conflicting
         # Конфликт не про дубль заказа (например, карту успели удалить) —
@@ -284,14 +285,17 @@ async def get_or_create_order(
     )
     logger.info(
         "Заказ %s создан: %s, %d коп., пользователь %s, карта %s, пара %s",
-        order.id, report_type.value, amount, user.id, chart_id, pair_id,
+        order.id,
+        report_type.value,
+        amount,
+        user.id,
+        chart_id,
+        pair_id,
     )
     return order
 
 
-async def start_payment(
-    session: AsyncSession, order: Order, *, return_url: str
-) -> str:
+async def start_payment(session: AsyncSession, order: Order, *, return_url: str) -> str:
     """Завести платёж в ЮKassa (или взять уже заведённый) и вернуть адрес формы.
 
     Повторный вызов на том же заказе не создаёт второго платежа: сначала
@@ -346,9 +350,7 @@ async def start_payment(
     return confirmation_url
 
 
-async def apply_notification(
-    session: AsyncSession, payment_id: str
-) -> tuple[Order | None, bool]:
+async def apply_notification(session: AsyncSession, payment_id: str) -> tuple[Order | None, bool]:
     """Обработать уведомление вебхука: сверить платёж с API и зачислить.
 
     Возвращает заказ и признак «деньги зачислены ИМЕННО ЭТИМ вызовом».
@@ -375,9 +377,7 @@ async def apply_notification(
     # одновременно. Без блокировки строки оба обработчика увидели бы PENDING
     # и дважды записали событие оплаты.
     order = await session.scalar(
-        select(Order)
-        .where(Order.provider_payment_id == payment.id)
-        .with_for_update()
+        select(Order).where(Order.provider_payment_id == payment.id).with_for_update()
     )
     if order is None:
         logger.warning("Уведомление о платеже %s: заказа с таким id нет", payment.id)
@@ -417,7 +417,8 @@ async def sync_status(session: AsyncSession, order: Order) -> bool:
             order.status = OrderStatus.CANCELED
             logger.warning(
                 "Заказ %s отменён: платёж %s магазину неизвестен",
-                order.id, payment_id,
+                order.id,
+                payment_id,
             )
         return False
 
@@ -431,9 +432,7 @@ async def sync_status(session: AsyncSession, order: Order) -> bool:
     return await _apply_payment(session, order, payment)
 
 
-async def _apply_payment(
-    session: AsyncSession, order: Order, payment: yookassa.Payment
-) -> bool:
+async def _apply_payment(session: AsyncSession, order: Order, payment: yookassa.Payment) -> bool:
     """Перенести состояние платежа на заказ. Единственное место, где ставится PAID.
 
     Возвращает True только когда деньги зачислены этим вызовом. По нему
@@ -467,7 +466,10 @@ async def _apply_payment(
         # по этой строке лога и provider_data.
         logger.error(
             "Заказ %s: платёж %s пришёл на %s ₽ вместо %s ₽ — доступ НЕ открыт",
-            order.id, payment.id, payment.amount_rub, order.amount_rub,
+            order.id,
+            payment.id,
+            payment.amount_rub,
+            order.amount_rub,
         )
         return False
 
@@ -486,7 +488,10 @@ async def _apply_payment(
     # бухгалтерии дело дойдёт раньше отчётов.
     logger.info(
         "Заказ %s ОПЛАЧЕН: %s ₽, платёж %s, пользователь %s",
-        order.id, order.amount_rub, payment.id, order.user_id,
+        order.id,
+        order.amount_rub,
+        payment.id,
+        order.user_id,
     )
     return True
 
