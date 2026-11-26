@@ -50,6 +50,9 @@ class ReportType(str, enum.Enum):
     после оплаты не генерируется (docs/sales-policy.md).
     VIP_PAIR — то же для пары из VK-бота: партнёр лежит в orders.pair_data,
     строки в pairs у такого заказа нет (docs/vk-bot-plan.md).
+    FORECAST_2027 — личный PDF-прогноз на 2027 год с ручной вычиткой:
+    профиль получателя и расчёт лежат в orders.forecast_data, готовый PDF —
+    в orders.forecast_pdf, строки в reports нет (docs/forecast-2027-plan.md).
     MATRIX, EASTERN — заготовки под Матрицу Судьбы и восточный гороскоп;
     заведены сразу, чтобы добавление продукта не требовало правки CHECK.
     """
@@ -60,6 +63,7 @@ class ReportType(str, enum.Enum):
     PAIR_FULL = "pair_full"
     VIP_NATAL = "vip_natal"
     VIP_PAIR = "vip_pair"
+    FORECAST_2027 = "forecast_2027"
     MATRIX = "matrix"
     EASTERN = "eastern"
 

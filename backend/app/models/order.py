@@ -19,6 +19,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     func,
@@ -256,7 +257,7 @@ class Order(Base):
     # ответ на него не должен требовать разбора логов вебхука.
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    # --- VIP-разбор (только report_type = vip_natal и vip_pair) -------------
+    # --- VIP-разбор и прогноз 2027 (vip_natal, vip_pair, forecast_2027) ----
     # Черновик лежит здесь, а не в reports: строка reports открыла бы текст
     # в приложении до правки. «В работе» = PAID и delivered_at IS NULL.
     draft_text: Mapped[str | None] = mapped_column(Text)
@@ -267,6 +268,12 @@ class Order(Base):
     # Партнёр заказа vip_pair: ref, данные рождения, имя и посчитанный натал.
     # Персональные данные: при удалении человека обнуляется руками (db-schema.md).
     pair_data: Mapped[dict | None] = mapped_column(JSONB)
+    # Входные данные и расчёт заказа forecast_2027 (is_gift, ref, gift_from,
+    # recipient, calc). Персональные данные — обнулять при удалении (db-schema.md).
+    forecast_data: Mapped[dict | None] = mapped_column(JSONB)
+    # Байты собранного 10-страничного PDF (300–500 КБ): у api нет постоянного volume.
+    # deferred=True исключает колонку из обычных SELECT Order (списки в админке).
+    forecast_pdf: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     # Пол вводят в форме заказа; у заказов до 09.10.2026 он NULL.
     client_gender: Mapped[ClientGender | None] = mapped_column(
         SAEnum(

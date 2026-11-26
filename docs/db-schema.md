@@ -104,11 +104,13 @@ erDiagram
         jsonb    provider_data "сырое уведомление ЮKassa"
         timestamptz created_at
         timestamptz paid_at
-        text     draft_text "nullable; черновик VIP, после отправки — отправленный текст"
-        text     draft_candidate "nullable; вариант DeepSeek, ждёт принять/отказаться"
-        timestamptz delivered_at "nullable; VIP отправлен в личку"
-        enum     client_gender "nullable; female/male, только VIP — для рода в тексте"
+        text     draft_text "nullable; черновик VIP/2027, после отправки — отправленный текст/JSON"
+        text     draft_candidate "nullable; вариант LLM, ждёт принять/отказаться"
+        timestamptz delivered_at "nullable; VIP/2027 отправлен в личку"
+        enum     client_gender "nullable; female/male, VIP/2027 — для рода в тексте"
         jsonb    pair_data "nullable; партнёр заказа vip_pair: ref, данные рождения, имя, натал, тизер"
+        jsonb    forecast_data "nullable; заказ forecast_2027: is_gift, ref, gift_from, recipient, calc"
+        bytea    forecast_pdf "nullable, deferred; байты собранного 10-стр. PDF для forecast_2027"
     }
 
     events {
@@ -339,6 +341,24 @@ report_type` при `pair_id IS NULL`); новая пара с другим па
 адрес кеша, читает его один сервис (`services/vip_pair.py`). Почему тип, а
 не флаг на `pair_full`, — [vk-bot-plan.md](vk-bot-plan.md), раздел «ПАРА».
 
+**Личный прогноз на 2027 год (`report_type = forecast_2027`) живёт по тем же
+правилам ручной вычитки, а анкета получателя, расчёт и PDF хранятся в заказе.**
+Строки в `reports` нет; редактируемый JSON-черновик и вариант от LLM лежат в
+`draft_text` и `draft_candidate`. В `orders.forecast_data` (`JSONB`) хранятся
+`is_gift`, `ref`, `gift_from`, `recipient` (`name`, `gender`, `date`, `time`,
+`time_known`, `place`) и детерминированный расчёт `calc`. Для подарка
+(`is_gift = true`) карта получателя **не** пишется в `charts` покупателя
+(`chart_id` остаётся `NULL` или прежняя своя карта покупателя): иначе для
+нового пользователя `charts.create_chart` записала бы чужую карту в
+`users.primary_chart_id` и переключила бы ему знак утренней рассылки. Проверка
+«уже оплачено» сверяет ключ получателя из `forecast_data`, чтобы один клиент
+мог купить прогноз и себе, и нескольким друзьям в подарок. Готовый 10-страничный
+PDF (~300–500 КБ) лежит в `orders.forecast_pdf` (`BYTEA`), потому что у
+контейнера `api` нет постоянного volume (пересборка стирает диск), а база
+регулярно уходит в бэкапы `deploy/backup-db.sh`. В ORM колонка помечена
+`deferred=True`, чтобы списочные `SELECT Order` в админке не тянули PDF в
+память. Подробнее — [forecast-2027-plan.md](forecast-2027-plan.md).
+
 **Оценка тестера живёт в `events`, а не в своей таблице** — и джойнится по
 `props->>'report_id'`. Ключ именно отчёт, а не пара (карта, тип): оценивают
 конкретную редакцию текста, и после бампа `VERSION` старые звёзды не должны
@@ -433,10 +453,11 @@ UPDATE при создании каждой карты, а объект карт
    даты и места рождения обоих;
 3. в заказы этого человека прилетает `chart_id = NULL` и `pair_id = NULL` (SET NULL) —
    сами заказы целы;
-4. `UPDATE orders SET pair_data = NULL, draft_text = NULL, draft_candidate = NULL
-   WHERE user_id = ...` — каскады этого не сделают: в `pair_data` лежат дата,
-   место и имя партнёра, в черновиках — текст про обоих. Функции удаления в
-   коде нет, шаг ручной, как и остальные.
+4. `UPDATE orders SET pair_data = NULL, forecast_data = NULL, forecast_pdf = NULL,
+   draft_text = NULL, draft_candidate = NULL WHERE user_id = ...` — каскады этого
+   не сделают: в `pair_data` и `forecast_data` лежат дата, место и имя человека,
+   в `draft_text`/`draft_candidate` и `forecast_pdf` — персональный текст и PDF.
+   Функции удаления в коде нет, шаг ручной, как и остальные.
 
 Строка `users` остаётся ещё и потому, что регистрации у нас нет: вернувшийся человек
 придёт с той же парой `(platform, external_id)` и упёрся бы в конфликт уникальности.
