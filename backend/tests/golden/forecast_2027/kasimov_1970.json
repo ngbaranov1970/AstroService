@@ -1,0 +1,1865 @@
+{
+  "natal": {
+    "birth_msk": "04.08.1970 01:00",
+    "birth_utc": "03.08.1970 22:00",
+    "city": "Касимов",
+    "lat": 54.9411,
+    "lon": 41.3964,
+    "jd": 2440802.4166666665,
+    "cusps": {
+      "H1": {
+        "lon": 91.48,
+        "fmt": "01°28′ Рак"
+      },
+      "H2": {
+        "lon": 106.1631,
+        "fmt": "16°09′ Рак"
+      },
+      "H3": {
+        "lon": 121.5236,
+        "fmt": "01°31′ Лев"
+      },
+      "H4": {
+        "lon": 141.0716,
+        "fmt": "21°04′ Лев"
+      },
+      "H5": {
+        "lon": 171.039,
+        "fmt": "21°02′ Дева"
+      },
+      "H6": {
+        "lon": 220.9953,
+        "fmt": "10°59′ Скорпион"
+      },
+      "H7": {
+        "lon": 271.48,
+        "fmt": "01°28′ Козерог"
+      },
+      "H8": {
+        "lon": 286.1631,
+        "fmt": "16°09′ Козерог"
+      },
+      "H9": {
+        "lon": 301.5236,
+        "fmt": "01°31′ Водолей"
+      },
+      "H10": {
+        "lon": 321.0716,
+        "fmt": "21°04′ Водолей"
+      },
+      "H11": {
+        "lon": 351.039,
+        "fmt": "21°02′ Рыбы"
+      },
+      "H12": {
+        "lon": 40.9953,
+        "fmt": "10°59′ Телец"
+      }
+    },
+    "cusps_list": [
+      91.47998987673786,
+      106.16309011144403,
+      121.52356973534216,
+      141.07156715935088,
+      171.03895744649253,
+      220.9952652026673,
+      271.4799898767379,
+      286.16309011144403,
+      301.52356973534216,
+      321.0715671593509,
+      351.03895744649253,
+      40.995265202667305
+    ],
+    "points": {
+      "Солнце": {
+        "lon": 131.1314,
+        "fmt": "11°07′ Лев",
+        "sign": "Лев",
+        "deg": 11.13,
+        "speed": 0.9577,
+        "retro": false,
+        "house": 3
+      },
+      "Луна": {
+        "lon": 149.2301,
+        "fmt": "29°13′ Лев",
+        "sign": "Лев",
+        "deg": 29.23,
+        "speed": 11.7753,
+        "retro": false,
+        "house": 4
+      },
+      "Меркурий": {
+        "lon": 155.439,
+        "fmt": "05°26′ Дева",
+        "sign": "Дева",
+        "deg": 5.44,
+        "speed": 1.4168,
+        "retro": false,
+        "house": 4
+      },
+      "Венера": {
+        "lon": 175.1126,
+        "fmt": "25°06′ Дева",
+        "sign": "Дева",
+        "deg": 25.11,
+        "speed": 1.0931,
+        "retro": false,
+        "house": 5
+      },
+      "Марс": {
+        "lon": 130.6824,
+        "fmt": "10°40′ Лев",
+        "sign": "Лев",
+        "deg": 10.68,
+        "speed": 0.6403,
+        "retro": false,
+        "house": 3
+      },
+      "Юпитер": {
+        "lon": 208.5171,
+        "fmt": "28°31′ Весы",
+        "sign": "Весы",
+        "deg": 28.52,
+        "speed": 0.1125,
+        "retro": false,
+        "house": 5
+      },
+      "Сатурн": {
+        "lon": 51.7439,
+        "fmt": "21°44′ Телец",
+        "sign": "Телец",
+        "deg": 21.74,
+        "speed": 0.0541,
+        "retro": false,
+        "house": 12
+      },
+      "Уран": {
+        "lon": 185.8272,
+        "fmt": "05°49′ Весы",
+        "sign": "Весы",
+        "deg": 5.83,
+        "speed": 0.0425,
+        "retro": false,
+        "house": 5
+      },
+      "Нептун": {
+        "lon": 238.1317,
+        "fmt": "28°07′ Скорпион",
+        "sign": "Скорпион",
+        "deg": 28.13,
+        "speed": -0.0033,
+        "retro": true,
+        "house": 6
+      },
+      "Плутон": {
+        "lon": 175.5865,
+        "fmt": "25°35′ Дева",
+        "sign": "Дева",
+        "deg": 25.59,
+        "speed": 0.0285,
+        "retro": false,
+        "house": 5
+      },
+      "Сев. узел": {
+        "lon": 332.8031,
+        "fmt": "02°48′ Рыбы",
+        "sign": "Рыбы",
+        "deg": 2.8,
+        "speed": -0.0051,
+        "retro": true,
+        "house": 10
+      },
+      "ASC": {
+        "lon": 91.48,
+        "fmt": "01°28′ Рак",
+        "sign": "Рак",
+        "deg": 1.48,
+        "house": null
+      },
+      "MC": {
+        "lon": 321.0716,
+        "fmt": "21°04′ Водолей",
+        "sign": "Водолей",
+        "deg": 21.07,
+        "house": null
+      },
+      "DSC": {
+        "lon": 271.48,
+        "fmt": "01°28′ Козерог",
+        "sign": "Козерог",
+        "deg": 1.48,
+        "house": null
+      },
+      "IC": {
+        "lon": 141.0716,
+        "fmt": "21°04′ Лев",
+        "sign": "Лев",
+        "deg": 21.07,
+        "house": null
+      }
+    }
+  },
+  "sky_2027": {
+    "stations": [
+      {
+        "planet": "Марс",
+        "type": "R",
+        "date_msk": "2027-01-10 15:59",
+        "lon": 160.429,
+        "fmt": "10°25′ Дева"
+      },
+      {
+        "planet": "Уран",
+        "type": "D",
+        "date_msk": "2027-02-08 15:29",
+        "lon": 61.683,
+        "fmt": "01°40′ Близнецы"
+      },
+      {
+        "planet": "Меркурий",
+        "type": "R",
+        "date_msk": "2027-02-09 20:36",
+        "lon": 335.981,
+        "fmt": "05°58′ Рыбы"
+      },
+      {
+        "planet": "Меркурий",
+        "type": "D",
+        "date_msk": "2027-03-03 15:32",
+        "lon": 320.923,
+        "fmt": "20°55′ Водолей"
+      },
+      {
+        "planet": "Марс",
+        "type": "D",
+        "date_msk": "2027-04-01 17:08",
+        "lon": 140.927,
+        "fmt": "20°55′ Лев"
+      },
+      {
+        "planet": "Юпитер",
+        "type": "D",
+        "date_msk": "2027-04-13 05:11",
+        "lon": 136.995,
+        "fmt": "16°59′ Лев"
+      },
+      {
+        "planet": "Плутон",
+        "type": "R",
+        "date_msk": "2027-05-08 15:54",
+        "lon": 307.178,
+        "fmt": "07°10′ Водолей"
+      },
+      {
+        "planet": "Меркурий",
+        "type": "R",
+        "date_msk": "2027-06-10 21:15",
+        "lon": 96.361,
+        "fmt": "06°21′ Рак"
+      },
+      {
+        "planet": "Меркурий",
+        "type": "D",
+        "date_msk": "2027-07-04 22:39",
+        "lon": 87.469,
+        "fmt": "27°28′ Близнецы"
+      },
+      {
+        "planet": "Нептун",
+        "type": "R",
+        "date_msk": "2027-07-10 01:41",
+        "lon": 6.659,
+        "fmt": "06°39′ Овен"
+      },
+      {
+        "planet": "Сатурн",
+        "type": "R",
+        "date_msk": "2027-08-09 21:05",
+        "lon": 27.88,
+        "fmt": "27°52′ Овен"
+      },
+      {
+        "planet": "Уран",
+        "type": "R",
+        "date_msk": "2027-09-15 12:09",
+        "lon": 69.956,
+        "fmt": "09°57′ Близнецы"
+      },
+      {
+        "planet": "Меркурий",
+        "type": "R",
+        "date_msk": "2027-10-07 17:37",
+        "lon": 214.928,
+        "fmt": "04°55′ Скорпион"
+      },
+      {
+        "planet": "Плутон",
+        "type": "D",
+        "date_msk": "2027-10-18 06:52",
+        "lon": 304.748,
+        "fmt": "04°44′ Водолей"
+      },
+      {
+        "planet": "Меркурий",
+        "type": "D",
+        "date_msk": "2027-10-28 17:10",
+        "lon": 199.312,
+        "fmt": "19°18′ Весы"
+      },
+      {
+        "planet": "Нептун",
+        "type": "D",
+        "date_msk": "2027-12-15 12:06",
+        "lon": 3.853,
+        "fmt": "03°51′ Овен"
+      },
+      {
+        "planet": "Сатурн",
+        "type": "D",
+        "date_msk": "2027-12-24 05:47",
+        "lon": 21.021,
+        "fmt": "21°01′ Овен"
+      }
+    ],
+    "ingresses": [
+      {
+        "planet": "Марс",
+        "from_sign": "Дева",
+        "to_sign": "Лев",
+        "direction": "ретро",
+        "date_msk": "2027-02-21 17:13"
+      },
+      {
+        "planet": "Марс",
+        "from_sign": "Лев",
+        "to_sign": "Дева",
+        "direction": "прямой",
+        "date_msk": "2027-05-14 17:47"
+      },
+      {
+        "planet": "Марс",
+        "from_sign": "Дева",
+        "to_sign": "Весы",
+        "direction": "прямой",
+        "date_msk": "2027-07-15 08:40"
+      },
+      {
+        "planet": "Юпитер",
+        "from_sign": "Лев",
+        "to_sign": "Дева",
+        "direction": "прямой",
+        "date_msk": "2027-07-26 07:49"
+      },
+      {
+        "planet": "Марс",
+        "from_sign": "Весы",
+        "to_sign": "Скорпион",
+        "direction": "прямой",
+        "date_msk": "2027-09-02 04:52"
+      },
+      {
+        "planet": "Марс",
+        "from_sign": "Скорпион",
+        "to_sign": "Стрелец",
+        "direction": "прямой",
+        "date_msk": "2027-10-16 02:13"
+      },
+      {
+        "planet": "Марс",
+        "from_sign": "Стрелец",
+        "to_sign": "Козерог",
+        "direction": "прямой",
+        "date_msk": "2027-11-25 21:38"
+      }
+    ]
+  },
+  "eclipses_2027": [
+    {
+      "date_msk": "2027-02-06 18:59",
+      "type": "Солнечное (кольцеобразное)",
+      "lon": 317.63,
+      "fmt": "17°37′ Водолей",
+      "natal_house": 9,
+      "natal_hits": [
+        "☌ нат. MC (21°04′ Водолей, орбис 3.4°)",
+        "☍ нат. IC (21°04′ Лев, орбис 3.4°)"
+      ]
+    },
+    {
+      "date_msk": "2027-02-21 02:12",
+      "type": "Лунное (полутеневое)",
+      "lon": 151.983,
+      "fmt": "Луна 01°58′ Дева / Солнце 02°05′ Рыбы",
+      "natal_house": 4,
+      "natal_hits": [
+        "Луна ☌ нат. Луна (29°13′ Лев, орбис 2.8°)",
+        "Луна ☌ нат. Меркурий (05°26′ Дева, орбис 3.5°)",
+        "Луна ⚹ нат. Юпитер (28°31′ Весы, орбис 3.5°)",
+        "Луна ☍ нат. Сев. узел (02°48′ Рыбы, орбис 0.8°)",
+        "Луна ⚹ нат. ASC (01°28′ Рак, орбис 0.5°)",
+        "Луна △ нат. DSC (01°28′ Козерог, орбис 0.5°)"
+      ]
+    },
+    {
+      "date_msk": "2027-07-18 19:03",
+      "type": "Лунное (полутеневое)",
+      "lon": 295.961,
+      "fmt": "Луна 25°57′ Козерог / Солнце 25°49′ Рак",
+      "natal_house": 8,
+      "natal_hits": [
+        "Луна △ нат. Венера (25°06′ Дева, орбис 0.8°)",
+        "Луна □ нат. Юпитер (28°31′ Весы, орбис 2.6°)",
+        "Луна ⚹ нат. Нептун (28°07′ Скорпион, орбис 2.2°)",
+        "Луна △ нат. Плутон (25°35′ Дева, орбис 0.4°)"
+      ]
+    },
+    {
+      "date_msk": "2027-08-02 13:06",
+      "type": "Солнечное (полное)",
+      "lon": 129.918,
+      "fmt": "09°55′ Лев",
+      "natal_house": 3,
+      "natal_hits": [
+        "☌ нат. Солнце (11°07′ Лев, орбис 1.2°)",
+        "☌ нат. Марс (10°40′ Лев, орбис 0.8°)"
+      ]
+    },
+    {
+      "date_msk": "2027-08-17 10:13",
+      "type": "Лунное (полутеневое)",
+      "lon": 324.074,
+      "fmt": "Луна 24°04′ Водолей / Солнце 24°11′ Лев",
+      "natal_house": 10,
+      "natal_hits": [
+        "Луна □ нат. Сатурн (21°44′ Телец, орбис 2.3°)",
+        "Луна ☌ нат. MC (21°04′ Водолей, орбис 3.0°)",
+        "Луна ☍ нат. IC (21°04′ Лев, орбис 3.0°)"
+      ]
+    }
+  ],
+  "transits_2027": [
+    {
+      "transit": "Нептун",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "ASC",
+      "natal_fmt": "01°28′ Рак",
+      "natal_house": null,
+      "exact": [],
+      "min_orb_only": 0.24,
+      "min_date": "2027-01-01",
+      "windows": [
+        "2027-01-01..2027-03-08"
+      ]
+    },
+    {
+      "transit": "Сатурн",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "Марс",
+      "natal_fmt": "10°40′ Лев",
+      "natal_house": 3,
+      "exact": [
+        {
+          "date": "2027-02-05",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-01-09..2027-02-25"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "соединение",
+      "symbol": "☌",
+      "polarity": "conj",
+      "natal": "Меркурий",
+      "natal_fmt": "05°26′ Дева",
+      "natal_house": 4,
+      "exact": [
+        {
+          "date": "2027-02-07",
+          "retro": true
+        },
+        {
+          "date": "2027-05-28",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-02-03..2027-02-11",
+        "2027-05-25..2027-05-31"
+      ]
+    },
+    {
+      "transit": "Сатурн",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "Солнце",
+      "natal_fmt": "11°07′ Лев",
+      "natal_house": 3,
+      "exact": [
+        {
+          "date": "2027-02-10",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-01-17..2027-03-01"
+      ]
+    },
+    {
+      "transit": "Юпитер",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "Сатурн",
+      "natal_fmt": "21°44′ Телец",
+      "natal_house": 12,
+      "exact": [
+        {
+          "date": "2027-02-13",
+          "retro": true
+        },
+        {
+          "date": "2027-06-10",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-01-29..2027-03-01",
+        "2027-05-27..2027-06-23"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "оппозиция",
+      "symbol": "☍",
+      "polarity": "hard",
+      "natal": "Сев. узел",
+      "natal_fmt": "02°48′ Рыбы",
+      "natal_house": 10,
+      "exact": [
+        {
+          "date": "2027-02-14",
+          "retro": true
+        },
+        {
+          "date": "2027-05-21",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-02-11..2027-02-18",
+        "2027-05-18..2027-05-25"
+      ]
+    },
+    {
+      "transit": "Плутон",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "Уран",
+      "natal_fmt": "05°49′ Весы",
+      "natal_house": 5,
+      "exact": [
+        {
+          "date": "2027-02-17",
+          "retro": false
+        },
+        {
+          "date": "2027-08-04",
+          "retro": true
+        },
+        {
+          "date": "2027-12-27",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-01-01..2028-01-01"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "ASC",
+      "natal_fmt": "01°28′ Рак",
+      "natal_house": null,
+      "exact": [
+        {
+          "date": "2027-02-17",
+          "retro": true
+        },
+        {
+          "date": "2027-05-18",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-02-14..2027-02-21",
+        "2027-05-15..2027-05-22"
+      ]
+    },
+    {
+      "transit": "Юпитер",
+      "aspect": "оппозиция",
+      "symbol": "☍",
+      "polarity": "hard",
+      "natal": "MC",
+      "natal_fmt": "21°04′ Водолей",
+      "natal_house": null,
+      "exact": [
+        {
+          "date": "2027-02-18",
+          "retro": true
+        },
+        {
+          "date": "2027-06-05",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-02-04..2027-03-07",
+        "2027-05-21..2027-06-19"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "соединение",
+      "symbol": "☌",
+      "polarity": "conj",
+      "natal": "Луна",
+      "natal_fmt": "29°13′ Лев",
+      "natal_house": 4,
+      "exact": [
+        {
+          "date": "2027-02-23",
+          "retro": true
+        },
+        {
+          "date": "2027-05-12",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-02-20..2027-02-27",
+        "2027-05-08..2027-05-16"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "Юпитер",
+      "natal_fmt": "28°31′ Весы",
+      "natal_house": 5,
+      "exact": [
+        {
+          "date": "2027-02-25",
+          "retro": true
+        },
+        {
+          "date": "2027-05-10",
+          "retro": false
+        },
+        {
+          "date": "2027-11-23",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-02-22..2027-03-01",
+        "2027-05-06..2027-05-14",
+        "2027-11-22..2027-11-25"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "Нептун",
+      "natal_fmt": "28°07′ Скорпион",
+      "natal_house": 6,
+      "exact": [
+        {
+          "date": "2027-02-26",
+          "retro": true
+        },
+        {
+          "date": "2027-05-09",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-02-23..2027-03-02",
+        "2027-05-05..2027-05-13"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "Сатурн",
+      "natal_fmt": "21°44′ Телец",
+      "natal_house": 12,
+      "exact": [
+        {
+          "date": "2027-03-21",
+          "retro": true
+        },
+        {
+          "date": "2027-04-13",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-03-14..2027-04-21"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "оппозиция",
+      "symbol": "☍",
+      "polarity": "hard",
+      "natal": "MC",
+      "natal_fmt": "21°04′ Водолей",
+      "natal_house": null,
+      "exact": [
+        {
+          "date": "2027-03-27",
+          "retro": true
+        },
+        {
+          "date": "2027-04-06",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-03-17..2027-04-18"
+      ]
+    },
+    {
+      "transit": "Уран",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "Сев. узел",
+      "natal_fmt": "02°48′ Рыбы",
+      "natal_house": 10,
+      "exact": [
+        {
+          "date": "2027-04-01",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-01-01..2027-05-10"
+      ]
+    },
+    {
+      "transit": "Сатурн",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "MC",
+      "natal_fmt": "21°04′ Водолей",
+      "natal_house": null,
+      "exact": [
+        {
+          "date": "2027-05-05",
+          "retro": false
+        },
+        {
+          "date": "2027-12-16",
+          "retro": true
+        },
+        {
+          "date": "2027-12-31",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-04-19..2027-05-22",
+        "2027-11-05..2028-01-01"
+      ]
+    },
+    {
+      "transit": "Нептун",
+      "aspect": "оппозиция",
+      "symbol": "☍",
+      "polarity": "hard",
+      "natal": "Уран",
+      "natal_fmt": "05°49′ Весы",
+      "natal_house": 5,
+      "exact": [
+        {
+          "date": "2027-05-14",
+          "retro": false
+        },
+        {
+          "date": "2027-09-06",
+          "retro": true
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-03-19..2028-01-01"
+      ]
+    },
+    {
+      "transit": "Уран",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "Меркурий",
+      "natal_fmt": "05°26′ Дева",
+      "natal_house": 4,
+      "exact": [
+        {
+          "date": "2027-05-21",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-04-16..2027-06-25",
+        "2027-12-13..2028-01-01"
+      ]
+    },
+    {
+      "transit": "Уран",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "Уран",
+      "natal_fmt": "05°49′ Весы",
+      "natal_house": 5,
+      "exact": [
+        {
+          "date": "2027-05-28",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-04-23..2027-07-03",
+        "2027-12-03..2028-01-01"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "Сатурн",
+      "natal_fmt": "21°44′ Телец",
+      "natal_house": 12,
+      "exact": [
+        {
+          "date": "2027-06-30",
+          "retro": false
+        },
+        {
+          "date": "2027-12-24",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-06-28..2027-07-03",
+        "2027-12-22..2027-12-26"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "соединение",
+      "symbol": "☌",
+      "polarity": "conj",
+      "natal": "Венера",
+      "natal_fmt": "25°06′ Дева",
+      "natal_house": 5,
+      "exact": [
+        {
+          "date": "2027-07-06",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-07-04..2027-07-09"
+      ]
+    },
+    {
+      "transit": "Юпитер",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "Нептун",
+      "natal_fmt": "28°07′ Скорпион",
+      "natal_house": 6,
+      "exact": [
+        {
+          "date": "2027-07-17",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-01-01..2027-01-05",
+        "2027-07-07..2027-07-26"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "ASC",
+      "natal_fmt": "01°28′ Рак",
+      "natal_house": null,
+      "exact": [
+        {
+          "date": "2027-07-17",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-07-15..2027-07-20"
+      ]
+    },
+    {
+      "transit": "Юпитер",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "Юпитер",
+      "natal_fmt": "28°31′ Весы",
+      "natal_house": 5,
+      "exact": [
+        {
+          "date": "2027-07-18",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-07-09..2027-07-28"
+      ]
+    },
+    {
+      "transit": "Юпитер",
+      "aspect": "соединение",
+      "symbol": "☌",
+      "polarity": "conj",
+      "natal": "Луна",
+      "natal_fmt": "29°13′ Лев",
+      "natal_house": 4,
+      "exact": [
+        {
+          "date": "2027-07-22",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-07-13..2027-08-01"
+      ]
+    },
+    {
+      "transit": "Юпитер",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "ASC",
+      "natal_fmt": "01°28′ Рак",
+      "natal_house": null,
+      "exact": [
+        {
+          "date": "2027-08-02",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-07-24..2027-08-11"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "Марс",
+      "natal_fmt": "10°40′ Лев",
+      "natal_house": 3,
+      "exact": [
+        {
+          "date": "2027-08-02",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-07-31..2027-08-04"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "Солнце",
+      "natal_fmt": "11°07′ Лев",
+      "natal_house": 3,
+      "exact": [
+        {
+          "date": "2027-08-03",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-08-01..2027-08-05"
+      ]
+    },
+    {
+      "transit": "Юпитер",
+      "aspect": "оппозиция",
+      "symbol": "☍",
+      "polarity": "hard",
+      "natal": "Сев. узел",
+      "natal_fmt": "02°48′ Рыбы",
+      "natal_house": 10,
+      "exact": [
+        {
+          "date": "2027-08-08",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-07-31..2027-08-17"
+      ]
+    },
+    {
+      "transit": "Сатурн",
+      "aspect": "оппозиция",
+      "symbol": "☍",
+      "polarity": "hard",
+      "natal": "Юпитер",
+      "natal_fmt": "28°31′ Весы",
+      "natal_house": 5,
+      "exact": [],
+      "min_orb_only": 0.64,
+      "min_date": "2027-08-09",
+      "windows": [
+        "2027-07-01..2027-09-19"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "MC",
+      "natal_fmt": "21°04′ Водолей",
+      "natal_house": null,
+      "exact": [
+        {
+          "date": "2027-08-19",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-08-17..2027-08-21"
+      ]
+    },
+    {
+      "transit": "Юпитер",
+      "aspect": "соединение",
+      "symbol": "☌",
+      "polarity": "conj",
+      "natal": "Меркурий",
+      "natal_fmt": "05°26′ Дева",
+      "natal_house": 4,
+      "exact": [
+        {
+          "date": "2027-08-21",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-08-12..2027-08-30"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "Луна",
+      "natal_fmt": "29°13′ Лев",
+      "natal_house": 4,
+      "exact": [
+        {
+          "date": "2027-09-01",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-08-30..2027-09-03"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "ASC",
+      "natal_fmt": "01°28′ Рак",
+      "natal_house": null,
+      "exact": [
+        {
+          "date": "2027-09-04",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-09-02..2027-09-06"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "Меркурий",
+      "natal_fmt": "05°26′ Дева",
+      "natal_house": 4,
+      "exact": [
+        {
+          "date": "2027-09-10",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-09-08..2027-09-12"
+      ]
+    },
+    {
+      "transit": "Уран",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "Марс",
+      "natal_fmt": "10°40′ Лев",
+      "natal_house": 3,
+      "exact": [],
+      "min_orb_only": 0.73,
+      "min_date": "2027-09-16",
+      "windows": [
+        "2027-07-22..2027-11-12"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "Солнце",
+      "natal_fmt": "11°07′ Лев",
+      "natal_house": 3,
+      "exact": [
+        {
+          "date": "2027-09-18",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-09-17..2027-09-21"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "Марс",
+      "natal_fmt": "10°40′ Лев",
+      "natal_house": 3,
+      "exact": [
+        {
+          "date": "2027-09-18",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-09-16..2027-09-20"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "MC",
+      "natal_fmt": "21°04′ Водолей",
+      "natal_house": null,
+      "exact": [
+        {
+          "date": "2027-10-03",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-10-01..2027-10-05"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "Венера",
+      "natal_fmt": "25°06′ Дева",
+      "natal_house": 5,
+      "exact": [
+        {
+          "date": "2027-10-09",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-10-07..2027-10-11"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "Луна",
+      "natal_fmt": "29°13′ Лев",
+      "natal_house": 4,
+      "exact": [
+        {
+          "date": "2027-10-15",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-10-13..2027-10-16"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "Меркурий",
+      "natal_fmt": "05°26′ Дева",
+      "natal_house": 4,
+      "exact": [
+        {
+          "date": "2027-10-23",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-10-21..2027-10-25"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "Марс",
+      "natal_fmt": "10°40′ Лев",
+      "natal_house": 3,
+      "exact": [
+        {
+          "date": "2027-10-30",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-10-29..2027-11-01"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "Солнце",
+      "natal_fmt": "11°07′ Лев",
+      "natal_house": 3,
+      "exact": [
+        {
+          "date": "2027-10-31",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-10-29..2027-11-02"
+      ]
+    },
+    {
+      "transit": "Юпитер",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "Сатурн",
+      "natal_fmt": "21°44′ Телец",
+      "natal_house": 12,
+      "exact": [
+        {
+          "date": "2027-11-09",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-10-29..2027-11-22"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "MC",
+      "natal_fmt": "21°04′ Водолей",
+      "natal_house": null,
+      "exact": [
+        {
+          "date": "2027-11-14",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-11-12..2027-11-15"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "квадрат",
+      "symbol": "□",
+      "polarity": "hard",
+      "natal": "Венера",
+      "natal_fmt": "25°06′ Дева",
+      "natal_house": 5,
+      "exact": [
+        {
+          "date": "2027-11-19",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-11-17..2027-11-21"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "Луна",
+      "natal_fmt": "29°13′ Лев",
+      "natal_house": 4,
+      "exact": [
+        {
+          "date": "2027-11-24",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-11-23..2027-11-26"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "оппозиция",
+      "symbol": "☍",
+      "polarity": "hard",
+      "natal": "ASC",
+      "natal_fmt": "01°28′ Рак",
+      "natal_house": null,
+      "exact": [
+        {
+          "date": "2027-11-27",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-11-26..2027-11-29"
+      ]
+    },
+    {
+      "transit": "Юпитер",
+      "aspect": "соединение",
+      "symbol": "☌",
+      "polarity": "conj",
+      "natal": "Венера",
+      "natal_fmt": "25°06′ Дева",
+      "natal_house": 5,
+      "exact": [
+        {
+          "date": "2027-12-03",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-11-19..2027-12-27"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "Меркурий",
+      "natal_fmt": "05°26′ Дева",
+      "natal_house": 4,
+      "exact": [
+        {
+          "date": "2027-12-03",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-12-01..2027-12-04"
+      ]
+    },
+    {
+      "transit": "Юпитер",
+      "aspect": "соединение",
+      "symbol": "☌",
+      "polarity": "conj",
+      "natal": "Плутон",
+      "natal_fmt": "25°35′ Дева",
+      "natal_house": 5,
+      "exact": [
+        {
+          "date": "2027-12-08",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-11-22..2028-01-01"
+      ]
+    },
+    {
+      "transit": "Марс",
+      "aspect": "трин",
+      "symbol": "△",
+      "polarity": "harm",
+      "natal": "Венера",
+      "natal_fmt": "25°06′ Дева",
+      "natal_house": 5,
+      "exact": [
+        {
+          "date": "2027-12-28",
+          "retro": false
+        }
+      ],
+      "min_orb_only": 0.0,
+      "min_date": null,
+      "windows": [
+        "2027-12-26..2027-12-30"
+      ]
+    },
+    {
+      "transit": "Юпитер",
+      "aspect": "секстиль",
+      "symbol": "⚹",
+      "polarity": "harm",
+      "natal": "Нептун",
+      "natal_fmt": "28°07′ Скорпион",
+      "natal_house": 6,
+      "exact": [],
+      "min_orb_only": 0.86,
+      "min_date": "2027-12-31",
+      "windows": [
+        "2027-12-14..2028-01-01"
+      ]
+    }
+  ],
+  "solar_return_2027": {
+    "date_msk": "2027-08-03 19:31",
+    "city_assumed": "Касимов",
+    "sr_asc": "26°17′ Козерог",
+    "sr_asc_in_natal_house": 8,
+    "sr_mc": "03°16′ Стрелец",
+    "sr_mc_in_natal_house": 6,
+    "points": {
+      "Солнце": {
+        "lon": 131.1314,
+        "fmt": "11°07′ Лев",
+        "retro": false,
+        "sr_house": 7,
+        "natal_house": 3
+      },
+      "Луна": {
+        "lon": 149.105,
+        "fmt": "29°06′ Лев",
+        "retro": false,
+        "sr_house": 7,
+        "natal_house": 4
+      },
+      "Меркурий": {
+        "lon": 122.5149,
+        "fmt": "02°30′ Лев",
+        "retro": false,
+        "sr_house": 7,
+        "natal_house": 3
+      },
+      "Венера": {
+        "lon": 128.8328,
+        "fmt": "08°49′ Лев",
+        "retro": false,
+        "sr_house": 7,
+        "natal_house": 3
+      },
+      "Марс": {
+        "lon": 191.4628,
+        "fmt": "11°27′ Весы",
+        "retro": false,
+        "sr_house": 8,
+        "natal_house": 5
+      },
+      "Юпитер": {
+        "lon": 151.7598,
+        "fmt": "01°45′ Дева",
+        "retro": false,
+        "sr_house": 7,
+        "natal_house": 4
+      },
+      "Сатурн": {
+        "lon": 27.8486,
+        "fmt": "27°50′ Овен",
+        "retro": false,
+        "sr_house": 2,
+        "natal_house": 11
+      },
+      "Уран": {
+        "lon": 69.2011,
+        "fmt": "09°12′ Близнецы",
+        "retro": false,
+        "sr_house": 4,
+        "natal_house": 12
+      },
+      "Нептун": {
+        "lon": 6.4986,
+        "fmt": "06°29′ Овен",
+        "retro": true,
+        "sr_house": 2,
+        "natal_house": 11
+      },
+      "Плутон": {
+        "lon": 305.8334,
+        "fmt": "05°50′ Водолей",
+        "retro": true,
+        "sr_house": 1,
+        "natal_house": 9
+      },
+      "Сев. узел": {
+        "lon": 311.4891,
+        "fmt": "11°29′ Водолей",
+        "retro": false,
+        "sr_house": 1,
+        "natal_house": 9
+      }
+    },
+    "key_aspects": [
+      "Солнце ☌ Венера (2.3°)",
+      "Солнце ⚹ Марс (0.3°)",
+      "Солнце ⚹ Уран (1.9°)",
+      "Солнце ☍ Сев. узел (0.4°)",
+      "Луна ☌ Юпитер (2.7°)",
+      "Луна △ Сатурн (1.3°)",
+      "Венера ⚹ Марс (2.6°)",
+      "Венера ⚹ Уран (0.4°)",
+      "Венера △ Нептун (2.3°)",
+      "Венера ☍ Плутон (3.0°)",
+      "Венера ☍ Сев. узел (2.7°)",
+      "Марс △ Уран (2.3°)",
+      "Марс △ Сев. узел (0.0°)",
+      "Уран ⚹ Нептун (2.7°)",
+      "Уран △ Сев. узел (2.3°)",
+      "Нептун ⚹ Плутон (0.7°)"
+    ]
+  },
+  "planet_houses_2027": {
+    "Юпитер": [
+      {
+        "house": 4,
+        "from": "2027-01-01",
+        "to": "2027-02-19"
+      },
+      {
+        "house": 3,
+        "from": "2027-02-19",
+        "to": "2027-06-06"
+      },
+      {
+        "house": 4,
+        "from": "2027-06-06",
+        "to": "2027-11-06"
+      },
+      {
+        "house": 5,
+        "from": "2027-11-06",
+        "to": "2027-12-31"
+      }
+    ],
+    "Сатурн": [
+      {
+        "house": 11,
+        "from": "2027-01-01",
+        "to": "2027-12-31"
+      }
+    ],
+    "Уран": [
+      {
+        "house": 12,
+        "from": "2027-01-01",
+        "to": "2027-12-31"
+      }
+    ],
+    "Нептун": [
+      {
+        "house": 11,
+        "from": "2027-01-01",
+        "to": "2027-12-31"
+      }
+    ],
+    "Плутон": [
+      {
+        "house": 9,
+        "from": "2027-01-01",
+        "to": "2027-12-31"
+      }
+    ],
+    "Марс": [
+      {
+        "house": 4,
+        "from": "2027-01-01",
+        "to": "2027-03-28"
+      },
+      {
+        "house": 3,
+        "from": "2027-03-28",
+        "to": "2027-04-07"
+      },
+      {
+        "house": 4,
+        "from": "2027-04-07",
+        "to": "2027-06-30"
+      },
+      {
+        "house": 5,
+        "from": "2027-06-30",
+        "to": "2027-09-19"
+      },
+      {
+        "house": 6,
+        "from": "2027-09-19",
+        "to": "2027-11-28"
+      },
+      {
+        "house": 7,
+        "from": "2027-11-28",
+        "to": "2027-12-17"
+      },
+      {
+        "house": 8,
+        "from": "2027-12-17",
+        "to": "2027-12-31"
+      }
+    ]
+  },
+  "monthly_curve_2027": [
+    {
+      "month": 1,
+      "support": 2.58,
+      "tension": 2.29,
+      "energy": 4.87,
+      "balance": 0.29
+    },
+    {
+      "month": 2,
+      "support": 5.43,
+      "tension": 10.38,
+      "energy": 15.81,
+      "balance": -4.95
+    },
+    {
+      "month": 3,
+      "support": 0.39,
+      "tension": 2.28,
+      "energy": 2.67,
+      "balance": -1.89
+    },
+    {
+      "month": 4,
+      "support": 1.02,
+      "tension": 1.85,
+      "energy": 2.87,
+      "balance": -0.83
+    },
+    {
+      "month": 5,
+      "support": 2.77,
+      "tension": 3.0,
+      "energy": 5.77,
+      "balance": -0.23
+    },
+    {
+      "month": 6,
+      "support": 0.05,
+      "tension": 2.69,
+      "energy": 2.74,
+      "balance": -2.64
+    },
+    {
+      "month": 7,
+      "support": 4.99,
+      "tension": 3.19,
+      "energy": 8.18,
+      "balance": 1.8
+    },
+    {
+      "month": 8,
+      "support": 8.2,
+      "tension": 3.5,
+      "energy": 11.7,
+      "balance": 4.7
+    },
+    {
+      "month": 9,
+      "support": 4.6,
+      "tension": 0.03,
+      "energy": 4.63,
+      "balance": 4.57
+    },
+    {
+      "month": 10,
+      "support": 3.16,
+      "tension": 0.68,
+      "energy": 3.84,
+      "balance": 2.48
+    },
+    {
+      "month": 11,
+      "support": 4.69,
+      "tension": 0.66,
+      "energy": 5.35,
+      "balance": 4.03
+    },
+    {
+      "month": 12,
+      "support": 5.97,
+      "tension": 1.29,
+      "energy": 7.26,
+      "balance": 4.68
+    }
+  ]
+}
