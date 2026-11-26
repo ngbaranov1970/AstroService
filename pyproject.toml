@@ -26,3 +26,22 @@
 
 [tool.uv.workspace]
 members = ["backend", "bot"]
+
+# Настройки анализатора типов для IDE (Basedpyright / Pyright / Pylance):
+# режим "basic" убирает шум от C-модуля swisseph без .pyi-стабов и непараметризованных dict,
+# но сохраняет реальные ошибки типов, импортов и несуществующих имён.
+[tool.basedpyright]
+pythonVersion = "3.13"
+venvPath = "."
+venv = ".venv"
+extraPaths = ["backend", "bot"]
+typeCheckingMode = "basic"
+reportMissingTypeStubs = "none"
+
+[tool.pyright]
+pythonVersion = "3.13"
+venvPath = "."
+venv = ".venv"
+extraPaths = ["backend", "bot"]
+typeCheckingMode = "basic"
+reportMissingTypeStubs = "none"
