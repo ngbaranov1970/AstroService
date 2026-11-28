@@ -346,7 +346,7 @@ def build_page_5_seasons(profile: dict, *, warnings: list[str] | None = None) ->
         5,
         profile.get("name", ""),
         "Год по сезонам: зима и весна",
-        "Первое полугодие — пройти шторм с холодной головой и выйти на разгон",
+        "Первое полугодие — ритм, ключевые акценты и даты зимы и весны",
         list(profile.get("seasons_p5") or []),
         warnings=warnings,
     )
@@ -358,7 +358,7 @@ def build_page_6_seasons(profile: dict, *, warnings: list[str] | None = None) ->
         6,
         profile.get("name", ""),
         "Год по сезонам: лето и осень",
-        "Второе полугодие — поймать августовский ветер и спокойно набрать высоту",
+        "Второе полугодие — главные волны и опорные даты лета и осени",
         list(profile.get("seasons_p6") or []),
         warnings=warnings,
     )
@@ -370,7 +370,7 @@ def build_page_7_seasons(profile: dict, *, warnings: list[str] | None = None) ->
         7,
         profile.get("name", ""),
         "Финиш года и окна передышки",
-        "Как забрать максимум в декабре и когда лучше брать отпуск в 2027-м",
+        "Как закрыть год в декабре и когда лучше брать отпуск в 2027-м",
         list(profile.get("seasons_p7") or []),
         warnings=warnings,
     )

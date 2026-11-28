@@ -33,13 +33,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from report_cli import UNKNOWN_MARK, _resolve_place
 
 from app.llm import client
-from app.llm.prompts import free_natal, full_natal, vip_natal
+from app.llm.prompts import forecast_2027, free_natal, full_natal, vip_natal
 from app.models import ClientGender
-from app.services import vip_check
+from app.services import forecast_2027_pdf, vip_check
 from app.services.charts import UNKNOWN_TIME
+from astro_core.forecast_2027 import compute_forecast_2027
 from astro_core.natal import compute_natal
 
-PROMPTS = {"free_natal": free_natal, "full_natal": full_natal, "vip_natal": vip_natal}
+PROMPTS = {
+    "free_natal": free_natal,
+    "full_natal": full_natal,
+    "vip_natal": vip_natal,
+    "forecast_2027": forecast_2027,
+}
 
 # Принятый на проде DeepSeek против флагманов Anthropic и OpenAI на октябрь 2026.
 # Полный список и цены: https://polza.ai/models
@@ -53,11 +59,13 @@ DEFAULT_MODELS = [
 DEFAULT_OUT = Path.home() / "Документы" / "Astro" / "Promt" / "compare"
 
 
-async def _reasoning_efforts(models: list[str]) -> dict[str, str | None]:
+async def _reasoning_efforts(
+    models: list[str], *, default_effort: str | None = None
+) -> dict[str, str | None]:
     """Самая низкая допустимая ступень размышлений для каждой модели Polza.
 
-    DeepSeek на проде пишет без размышлений — ставим другие модели в те же
-    условия. Где размышления обязательны, берём младшую ступень из списка модели.
+    Где поддерживается явный «none», отключаем размышления; где обязательны —
+    берём младшую ступень; иначе возвращаем default_effort модуля промпта.
     """
     wanted = [m for m in models if client.is_polza(m)]
     if not wanted:
@@ -71,12 +79,13 @@ async def _reasoning_efforts(models: list[str]) -> dict[str, str | None]:
         if m not in meta:
             sys.exit(f"Polza не знает модели {m!r}")
         r = meta[m]
-        if not r.get("mandatory"):
+        supported = r.get("supported_efforts") or []
+        if r.get("mandatory") and supported:
+            out[m] = supported[-1]  # список идёт от старшей ступени к младшей
+        elif "none" in supported:
             out[m] = "none"
-        elif r.get("supported_efforts"):
-            out[m] = r["supported_efforts"][-1]  # список идёт от старшей ступени к младшей
         else:
-            out[m] = None
+            out[m] = default_effort
     return out
 
 
@@ -112,13 +121,13 @@ def main() -> None:
     parser.add_argument("--lat", type=float, help="широта вместо города")
     parser.add_argument("--lon", type=float, help="долгота вместо города")
     parser.add_argument("--tz", help="зона IANA (иначе определяется по координатам)")
-    parser.add_argument("--name", help="имя для free_natal/full_natal")
+    parser.add_argument("--name", help="имя для free_natal/full_natal/forecast_2027")
     parser.add_argument(
-        "--gender", choices=[g.value for g in ClientGender], help="пол для vip_natal"
+        "--gender", choices=[g.value for g in ClientGender], help="пол для vip_natal/forecast_2027"
     )
     parser.add_argument("--prompt", choices=sorted(PROMPTS), default="vip_natal")
     parser.add_argument(
-        "--models", nargs="+", default=DEFAULT_MODELS,
+        "--models", nargs="+", default=None,
         help="модели: без «/» — DeepSeek напрямую, с «/» — Polza",
     )
     parser.add_argument("--runs", type=int, default=1, help="прогонов на модель (разброс)")
@@ -129,9 +138,16 @@ def main() -> None:
     parser.add_argument("--temperature", type=float, help="по умолчанию — из промпт-модуля")
     parser.add_argument("--max-tokens", type=int, help="по умолчанию — из промпт-модуля")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="куда класть ответы")
+    parser.add_argument(
+        "--render-pdf",
+        action="store_true",
+        help="для forecast_2027 собрать 10-страничный PDF по каждому валидному ответу",
+    )
+    parser.add_argument("--gift-from", default=None, help="подпись дарителя на обложке PDF")
     args = parser.parse_args()
 
     prompt = PROMPTS[args.prompt]
+    models = args.models or (list(forecast_2027.MODELS) if prompt is forecast_2027 else DEFAULT_MODELS)
     temperature = args.temperature
     if temperature is None:
         temperature = getattr(prompt, "TEMPERATURE", client.DEFAULT_TEMPERATURE)
@@ -139,14 +155,40 @@ def main() -> None:
 
     time_known = args.time != UNKNOWN_MARK
     birth_time = args.time if time_known else f"{UNKNOWN_TIME:%H:%M}"
-    # Местное «настенное» время: зону к нему приложит compute_natal по tz.
+    # Местное «настенное» время: зону к нему приложит compute_natal / compute_forecast_2027 по tz.
     birth_dt = datetime.strptime(f"{args.date} {birth_time}", "%Y-%m-%d %H:%M")  # noqa: DTZ007
     lat, lon, tz, place = _resolve_place(args)
-    natal = compute_natal(birth_dt, lat, lon, tz)
-    if prompt is vip_natal:
-        gender = ClientGender(args.gender) if args.gender else None
+
+    natal: dict | None = None
+    forecast_calc: dict | None = None
+    forecast_meta: dict | None = None
+    gender = ClientGender(args.gender) if args.gender else None
+
+    if prompt is forecast_2027:
+        city_label = (args.city or place.split(" (", 1)[0]).strip()
+        forecast_calc = compute_forecast_2027(
+            birth_dt,
+            lat,
+            lon,
+            tz,
+            city=city_label,
+            has_birth_time=time_known,
+        )
+        user_prompt = forecast_2027.build_user(forecast_calc, gender, has_birth_time=time_known)
+        forecast_meta = {
+            "name": args.name or "Тест",
+            "birth_date_human": forecast_2027.format_birth_date_ru(birth_dt.date()),
+            "birth_time": args.time if time_known else "",
+            "has_birth_time": time_known,
+            "city": city_label,
+            "sun_sign_label": forecast_calc["natal"]["points"]["Солнце"]["sign"],
+            "gift_from": args.gift_from,
+        }
+    elif prompt is vip_natal:
+        natal = compute_natal(birth_dt, lat, lon, tz)
         user_prompt = prompt.build_user(natal, gender, time_known=time_known)
     else:
+        natal = compute_natal(birth_dt, lat, lon, tz)
         user_prompt = prompt.build_user(natal, name=args.name, time_known=time_known)
 
     print(f"Место: {place}   tz {tz}", file=sys.stderr)
@@ -155,11 +197,13 @@ def main() -> None:
 
     async def _run_all():
         try:
-            efforts = await _reasoning_efforts(args.models)
+            efforts = await _reasoning_efforts(
+                models, default_effort=getattr(prompt, "REASONING_EFFORT", None)
+            )
             if args.effort != "auto":
                 efforts = {m: args.effort for m in efforts}
-            jobs = [(m, run) for m in args.models for run in range(1, args.runs + 1)]
-            for m in args.models:
+            jobs = [(m, run) for m in models for run in range(1, args.runs + 1)]
+            for m in models:
                 note = f", размышления {efforts.get(m)}" if client.is_polza(m) else ""
                 print(f"  → {m}{note}", file=sys.stderr)
             results = await asyncio.gather(*(
@@ -180,42 +224,94 @@ def main() -> None:
         f"Промпт {prompt.VERSION}; карта {args.date} {args.time} {place}; "
         f"temperature {temperature}; max_tokens {max_tokens}"
     )
+    check_col = "замечаний" if prompt is forecast_2027 else "ошибок vip_check"
     rows = [
-        "| модель | прогон | с | ток. вход | ток. выход | $ | блоков | слов | ошибок vip_check |",
+        f"| модель | прогон | с | ток. вход | ток. выход | ₽ | блоков | слов | {check_col} |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
     details: list[str] = []
     for (model, run), (result, seconds, error) in done:
-        name = f"{_slug(model)}_{run}.txt"
+        slug = _slug(model)
+        name = f"{slug}_{run}.txt"
         if result is None:
             rows.append(f"| {model} | {run} | {seconds:.0f} | — | — | — | — | — | ошибка |")
             details.append(f"### {model} #{run}\n\nОшибка: {error}")
             print(f"✗ {model} #{run}: {error}", file=sys.stderr)
             continue
 
-        sections = prompt.parse(result.text) if hasattr(prompt, "parse") else None
-        render = getattr(prompt, "render", None)
-        body = render(result.text) if render else result.text
-        words = len((prompt.to_draft(sections) if sections else result.text).split())
-
-        # vip_check знает только текст черновика vip_natal; для остальных промптов — прочерк.
-        findings: list[vip_check.Finding] | None = None
-        if prompt is vip_natal and sections:
-            findings = vip_check.check(prompt.to_draft(sections), natal, time_known=time_known)
-
         u = result.usage
         cost = f"{u.cost_rub:.2f} ₽" if u.cost_rub is not None else "—"
-        n_sections = len(sections) if sections else "не JSON"
-        n_findings = len(findings) if findings is not None else "—"
-        rows.append(
-            f"| {model} | {run} | {seconds:.0f} | {u.prompt_tokens} | {u.completion_tokens} "
-            f"| {cost} | {n_sections} | {words} | {n_findings} |"
-        )
-        if findings:
-            details.append(
-                f"### {model} #{run}\n\n"
-                + "\n".join(f"- [{f.kind}] «{f.quote}» — {f.message}" for f in findings)
+
+        if prompt is forecast_2027:
+            assert forecast_calc is not None and forecast_meta is not None
+            try:
+                content = forecast_2027.parse_or_raise(result.text)
+            except (ValueError, TypeError) as exc:
+                body = result.text
+                words = len(body.split())
+                rows.append(
+                    f"| {model} | {run} | {seconds:.0f} | {u.prompt_tokens} | {u.completion_tokens} "
+                    f"| {cost} | ошибка JSON | {words} | — |"
+                )
+                details.append(f"### {model} #{run}\n\nОшибка JSON/схемы: {exc}")
+            else:
+                draft_json = forecast_2027.to_draft(content)
+                (out_dir / f"{slug}_{run}.json").write_text(draft_json + "\n", encoding="utf-8")
+                body = forecast_2027.render(result.text)
+                words = len(body.split())
+                draft_warnings = forecast_2027.check_draft(
+                    content,
+                    forecast_calc,
+                    has_birth_time=time_known,
+                    profile_meta=forecast_meta,
+                )
+                rows.append(
+                    f"| {model} | {run} | {seconds:.0f} | {u.prompt_tokens} | {u.completion_tokens} "
+                    f"| {cost} | 10 стр. | {words} | {len(draft_warnings)} |"
+                )
+                if draft_warnings:
+                    details.append(
+                        f"### {model} #{run}\n\n"
+                        + "\n".join(
+                            f"- [{w.kind}] ({w.location}) {f'«{w.quote}» — ' if w.quote else ''}{w.message}"
+                            for w in draft_warnings
+                        )
+                    )
+                if args.render_pdf:
+                    profile = forecast_2027.build_profile(content, **forecast_meta)
+                    try:
+                        pdf_bytes = forecast_2027_pdf.render_pdf_sync(
+                            profile, forecast_calc["monthly_curve_2027"]
+                        )
+                    except forecast_2027_pdf.PdfRenderError as exc:
+                        details.append(f"### {model} #{run} (PDF)\n\nОшибка сборки PDF: {exc}")
+                        print(f"✗ {model} #{run} PDF: {exc}", file=sys.stderr)
+                    else:
+                        pdf_name = f"{slug}_{run}.pdf"
+                        (out_dir / pdf_name).write_bytes(pdf_bytes)
+                        print(f"  ↳ PDF: {pdf_name}", file=sys.stderr)
+        else:
+            sections = prompt.parse(result.text) if hasattr(prompt, "parse") else None
+            render = getattr(prompt, "render", None)
+            body = render(result.text) if render else result.text
+            words = len((prompt.to_draft(sections) if sections else result.text).split())
+
+            # vip_check знает только текст черновика vip_natal; для остальных промптов — прочерк.
+            findings: list[vip_check.Finding] | None = None
+            if prompt is vip_natal and sections and natal is not None:
+                findings = vip_check.check(prompt.to_draft(sections), natal, time_known=time_known)
+
+            n_sections = len(sections) if sections else "не JSON"
+            n_findings = len(findings) if findings is not None else "—"
+            rows.append(
+                f"| {model} | {run} | {seconds:.0f} | {u.prompt_tokens} | {u.completion_tokens} "
+                f"| {cost} | {n_sections} | {words} | {n_findings} |"
             )
+            if findings:
+                details.append(
+                    f"### {model} #{run}\n\n"
+                    + "\n".join(f"- [{f.kind}] «{f.quote}» — {f.message}" for f in findings)
+                )
 
         effort = f", размышления {efforts.get(model)}" if client.is_polza(model) else ""
         (out_dir / name).write_text(

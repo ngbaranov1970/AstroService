@@ -25,6 +25,7 @@ import time
 from dataclasses import dataclass
 
 import httpx
+from pydantic import SecretStr
 
 from app.config import get_settings
 
@@ -135,65 +136,47 @@ async def close_client() -> None:
     _clients.clear()
 
 
-async def chat(
-    system: str,
-    user: str,
-    *,
-    model: str = DEFAULT_MODEL,
-    temperature: float = DEFAULT_TEMPERATURE,
-    max_tokens: int = 4096,
-    thinking: bool = False,
-    reasoning_effort: str | None = None,
-) -> LLMResult:
-    """Один запрос «system + user → текст ответа».
+def _resolve_custom_client_params(
+    model: str,
+    base_url: str | None,
+    api_key: str | SecretStr | None,
+) -> tuple[str, str]:
+    """Собирает URL и секретный ключ для одноразового клиента с переопределением."""
+    resolved_url = (base_url or (POLZA_URL if is_polza(model) else BASE_URL)).strip().rstrip("/")
+    if not resolved_url:
+        raise LLMError("Пустой base_url для вызова LLM")
 
-    Пары system/user достаточно для всех наших отчётов: диалогов с историей
-    в продукте нет, каждый отчёт — независимая генерация.
-
-    thinking=False потому, что в v4 режим рассуждений включён ПО УМОЛЧАНИЮ,
-    а для развлекательных текстов он не улучшает результат, но умножает
-    выходные токены и время ответа.
-
-    reasoning_effort — только для Polza («none», «low», …); None — дефолт
-    модели. У Claude и GPT размышления делят с текстом бюджет max_tokens.
-    """
-    payload: dict = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ],
-        "max_tokens": max_tokens,
-        "stream": False,
-    }
-    if is_polza(model):
-        # Ход размышлений не возвращаем: в тексте разбора он не нужен, а платим за него и так.
-        # temperature отправляем всегда: модели, которые её не принимают, Polza
-        # выполняет без неё.
-        payload["reasoning"] = _reasoning(reasoning_effort)
-        payload["temperature"] = temperature
+    if isinstance(api_key, SecretStr):
+        secret = api_key.get_secret_value().strip()
+    elif isinstance(api_key, str):
+        secret = api_key.strip()
     else:
-        payload["thinking"] = {"type": "enabled" if thinking else "disabled"}
-        if not thinking:
-            payload["temperature"] = temperature
+        settings = get_settings()
+        fallback = settings.polza_api_key if is_polza(model) else settings.deepseek_api_key
+        if fallback is None:
+            key_name = "POLZA_API_KEY" if is_polza(model) else "DEEPSEEK_API_KEY"
+            raise LLMError(f"{key_name} не задан в .env")
+        secret = fallback.get_secret_value().strip()
 
-    # В лог идут только размеры, не содержимое: в промпте лежит натальная
-    # карта человека — дата, время и место рождения, то есть персональные
-    # данные. Логи оседают в файлах и бэкапах, ПДн там быть не должно.
-    logger.debug(
-        "Запрос к %s: system=%d симв., user=%d симв., temperature=%s, thinking=%s",
-        model,
-        len(system),
-        len(user),
-        "n/a" if thinking else temperature,
-        thinking,
-    )
+    if not secret:
+        raise LLMError("Пустой api_key для вызова LLM")
+    return resolved_url, secret
+
+
+async def _send_with_retries(
+    http: httpx.AsyncClient,
+    payload: dict,
+    *,
+    model: str,
+    provider_label: str,
+) -> LLMResult:
+    """Отправляет запрос на /chat/completions с одной повторной попыткой."""
     started = time.perf_counter()
-
     last_error: Exception | None = None
+
     for attempt in (1, 2):
         try:
-            resp = await _client(model).post("/chat/completions", json=payload)
+            resp = await http.post("/chat/completions", json=payload)
         except httpx.HTTPError as e:
             last_error = e
             logger.warning(
@@ -215,17 +198,16 @@ async def chat(
                     result.usage.completion_tokens,
                 )
                 return result
-            # Тело ошибки DeepSeek полезно в логах, но обрезаем: там может
+            # Тело ошибки провайдера полезно в логах, но обрезаем: там может
             # быть эхо промпта.
-            provider = _provider(model)
-            last_error = LLMError(f"{provider} HTTP {resp.status_code}: {resp.text[:300]}")
+            last_error = LLMError(f"{provider_label} HTTP {resp.status_code}: {resp.text[:300]}")
             if resp.status_code not in RETRY_STATUS:
-                logger.warning("%s вернул %d — не повторяем", provider, resp.status_code)
+                logger.warning("%s вернул %d — не повторяем", provider_label, resp.status_code)
                 break
             logger.warning(
                 "Попытка %d/2: %s вернул %d, повтор через %.0f с",
                 attempt,
-                provider,
+                provider_label,
                 resp.status_code,
                 RETRY_DELAY_S,
             )
@@ -241,6 +223,85 @@ async def chat(
         last_error,
     )
     raise LLMError(f"{model} недоступен: {last_error}") from last_error
+
+
+async def chat(
+    system: str,
+    user: str,
+    *,
+    model: str = DEFAULT_MODEL,
+    temperature: float = DEFAULT_TEMPERATURE,
+    max_tokens: int = 4096,
+    thinking: bool = False,
+    reasoning_effort: str | None = None,
+    base_url: str | None = None,
+    api_key: str | SecretStr | None = None,
+) -> LLMResult:
+    """Один запрос «system + user → текст ответа».
+
+    Пары system/user достаточно для всех наших отчётов: диалогов с историей
+    в продукте нет, каждый отчёт — независимая генерация.
+
+    thinking=False потому, что в v4 режим рассуждений включён ПО УМОЛЧАНИЮ,
+    а для развлекательных текстов он не улучшает результат, но умножает
+    выходные токены и время ответа.
+
+    reasoning_effort — только для Polza («none», «low», …); None — дефолт
+    модели. У Claude и GPT размышления делят с текстом бюджет max_tokens.
+    base_url / api_key — опциональное переопределение провайдера (одноразовый клиент).
+    """
+    payload: dict = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        "max_tokens": max_tokens,
+        "stream": False,
+    }
+    if base_url is not None:
+        # Кастомный endpoint — OpenAI-совместимый формат без DeepSeek-специфики.
+        payload["temperature"] = temperature
+        if reasoning_effort is not None:
+            payload["reasoning"] = _reasoning(reasoning_effort)
+    elif is_polza(model):
+        # Ход размышлений не возвращаем: в тексте разбора он не нужен, а платим за него и так.
+        # temperature отправляем всегда: модели, которые её не принимают, Polza
+        # выполняет без неё.
+        payload["reasoning"] = _reasoning(reasoning_effort)
+        payload["temperature"] = temperature
+    else:
+        payload["thinking"] = {"type": "enabled" if thinking else "disabled"}
+        if not thinking:
+            payload["temperature"] = temperature
+
+    # В лог идут только размеры, не содержимое: в промпте лежит натальная
+    # карта человека — дата, время и место рождения, то есть персональные
+    # данные. Логи оседают в файлах и бэкапах, ПДн там быть не должно.
+    logger.debug(
+        "Запрос к %s: system=%d симв., user=%d симв., temperature=%s, thinking=%s",
+        model,
+        len(system),
+        len(user),
+        "n/a" if (base_url is None and not is_polza(model) and thinking) else temperature,
+        thinking,
+    )
+
+    if base_url is None and api_key is None:
+        return await _send_with_retries(
+            _client(model), payload, model=model, provider_label=_provider(model)
+        )
+
+    resolved_url, secret = _resolve_custom_client_params(model, base_url, api_key)
+    provider_label = "Custom" if base_url is not None else _provider(model)
+    async with httpx.AsyncClient(
+        base_url=resolved_url,
+        timeout=TIMEOUT,
+        headers={"Authorization": f"Bearer {secret}"},
+    ) as custom_client:
+        return await _send_with_retries(
+            custom_client, payload, model=model, provider_label=provider_label
+        )
 
 
 def _parse(resp: httpx.Response, *, requested_model: str) -> LLMResult:

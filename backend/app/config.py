@@ -180,6 +180,13 @@ class Settings(BaseSettings):
     # (chatbot/flows/gate.py). false возвращает вход всем.
     vk_bot_gate_enabled: bool = True
 
+    # --- Личный прогноз на 2027 год ---------------------------------------
+    # Ранняя цена 490 ₽; переключается в .env без правки кода.
+    forecast_2027_price_rub: int = 490
+    forecast_2027_llm_model: str = "anthropic/claude-opus-5.5"
+    forecast_2027_llm_base_url: str | None = None
+    forecast_2027_llm_api_key: SecretStr | None = None
+
     # --- ЮKassa -----------------------------------------------------------
     # Идентификатор магазина и секретный ключ из личного кабинета: вместе они
     # HTTP Basic Auth к api.yookassa.ru. shop_id строкой, хотя значение
@@ -216,6 +223,8 @@ class Settings(BaseSettings):
         "yookassa_secret_key",
         "public_base_url",
         "app_base_url",
+        "forecast_2027_llm_base_url",
+        "forecast_2027_llm_api_key",
         mode="before",
     )
     @classmethod
@@ -231,6 +240,14 @@ class Settings(BaseSettings):
         int(""), то есть приложение не стартует вовсе.
         """
         return None if isinstance(v, str) and not v.strip() else v
+
+    @field_validator("forecast_2027_llm_model", mode="before")
+    @classmethod
+    def _default_forecast_2027_model(cls, v: str | None) -> str:
+        """Пустая переменная окружения не должна затирать модель по умолчанию."""
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return "anthropic/claude-opus-5.5"
+        return v.strip() if isinstance(v, str) else v
 
     @property
     def is_prod(self) -> bool:

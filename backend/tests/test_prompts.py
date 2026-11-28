@@ -18,6 +18,8 @@ from pathlib import Path
 import pytest
 
 from app.llm.prompts import (
+    forecast_2027,
+    forecast_2027_edit,
     free_natal,
     full_natal,
     monthly_horoscope,
@@ -622,3 +624,448 @@ def test_monthly_horoscope_month_start_of() -> None:
     from datetime import date
 
     assert monthly_horoscope.month_start_of(date(2026, 11, 15)) == date(2026, 11, 1)
+
+
+# --- Настройки 2027 и переопределение LLM-провайдера ----------------------
+
+
+def test_settings_forecast_2027_defaults_and_blank_validators(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.config import get_settings
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "ds-test")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost/db")
+    monkeypatch.setenv("FORECAST_2027_LLM_MODEL", "   ")
+    monkeypatch.setenv("FORECAST_2027_LLM_BASE_URL", "")
+    monkeypatch.setenv("FORECAST_2027_LLM_API_KEY", "  ")
+    get_settings.cache_clear()
+    try:
+        settings = get_settings()
+        assert settings.forecast_2027_price_rub == 490
+        assert settings.forecast_2027_llm_model == "anthropic/claude-opus-5.5"
+        assert settings.forecast_2027_llm_base_url is None
+        assert settings.forecast_2027_llm_api_key is None
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_llm_chat_custom_base_url_and_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from app.llm import client as llm_client
+
+    captured: dict = {}
+
+    class _FakeAsyncClient:
+        def __init__(self, *, base_url: str, timeout, headers: dict[str, str]) -> None:
+            captured["base_url"] = base_url
+            captured["headers"] = headers
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            return None
+
+        async def post(self, path: str, json: dict):
+            captured["path"] = path
+            captured["payload"] = json
+            return httpx.Response(
+                200,
+                json={
+                    "model": "custom/model",
+                    "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+                },
+            )
+
+    monkeypatch.setattr(llm_client.httpx, "AsyncClient", _FakeAsyncClient)
+    clients_before = dict(llm_client._clients)
+
+    res = await llm_client.chat(
+        "sys",
+        "usr",
+        model="custom/model",
+        temperature=0.8,
+        base_url="https://proxy.example.com/v1/",
+        api_key="secret-token",
+    )
+
+    assert res.text == "ok"
+    assert captured["base_url"] == "https://proxy.example.com/v1"
+    assert captured["headers"] == {"Authorization": "Bearer secret-token"}
+    assert captured["path"] == "/chat/completions"
+    assert captured["payload"]["temperature"] == 0.8
+    assert "thinking" not in captured["payload"]
+    assert "reasoning" not in captured["payload"]
+    assert llm_client._clients == clients_before
+
+
+# --- forecast_2027: сборка user-промпта, схема, проверка и правка ----------
+
+
+def _forecast_2027_payload(*, has_birth_time: bool = True) -> dict:
+    themes = [
+        {
+            "tone": "gold",
+            "requires_birth_time": False,
+            "eyebrow": "РОСТ И ДЕЛА  ·  ВТОРОЕ ПОЛУГОДИЕ",
+            "title": "Спокойно укрепить базу и взять масштаб осенью",
+            "body": (
+                "Первое полугодие просит навести порядок в делах и дома, а с середины лета "
+                "Юпитер добавляет уверенности в переговорах и даёт хороший задел до декабря."
+            ),
+        },
+        {
+            "tone": "terra",
+            "requires_birth_time": False,
+            "eyebrow": "ВЫДЕРЖКА И ДОКУМЕНТЫ",
+            "title": "Не спешить с резкими решениями зимой и весной",
+            "body": (
+                "В периоды, когда включается ретроградный Меркурий, лучше перепроверять договоры, "
+                "не рубить сплеча в семье и спокойно закрывать старые рабочие хвосты."
+            ),
+        },
+    ]
+    if has_birth_time:
+        themes.append(
+            {
+                "tone": "gold",
+                "requires_birth_time": True,
+                "eyebrow": "ЛИЧНЫЙ ГОД  ·  С АВГУСТА",
+                "title": "Обновление союзов и деловых договорённостей",
+                "body": (
+                    "С нового солярного года после дня рождения фокус смещается к сильным "
+                    "партнёрствам, ясным правилам и долгой отдаче в работе."
+                ),
+            }
+        )
+    return {
+        "cover_hook_lines": [
+            "Весной навести порядок в делах и дома,",
+            "чтобы летом спокойно набрать скорость,",
+            "а к зиме собрать твёрдый результат.",
+        ],
+        "chart_callouts": [
+            {"month": 2, "text": "Проверка на прочность", "tone": "terra", "accent": False},
+            {"month": 8, "text": "★ Время перезапуска", "tone": "gold", "accent": True},
+            {"month": 12, "text": "Уверенный финал", "tone": "gold", "accent": False},
+        ],
+        "overview_pills": [
+            {
+                "label": "ПОБЕРЕЧЬ СИЛЫ",
+                "dates": "Февраль – март",
+                "sub": "Не спорить на эмоциях",
+                "tone": "terra",
+            },
+            {
+                "label": "ТОЧКА ПОВОРОТА",
+                "dates": "Август 2027",
+                "sub": "Перезапуск планов",
+                "tone": "gold",
+            },
+            {
+                "label": "СБОР РЕЗУЛЬТАТА",
+                "dates": "Ноябрь – декабрь",
+                "sub": "Отдача в делах",
+                "tone": "gold",
+            },
+        ],
+        "summary_plain": (
+            "Год делится на две понятные части: до середины лета важнее выдержка, "
+            "порядок дома и внимательность к бумагам, а со второй половины июля "
+            "появляется больше ясности, энергии и отдачи от прежних усилий."
+        ),
+        "themes_cards": themes,
+        "spheres_cards": [
+            {
+                "tone": "gold",
+                "eyebrow": "ДЕНЬГИ И РАБОТА",
+                "title": "Спокойный рост там, где выстроен порядок",
+                "body": (
+                    "Лучшие окна для сделок и договорённостей открываются в мае, августе "
+                    "и ноябре. Весной полезно держать запас и не ввязываться в лишние риски."
+                ),
+                "tip_label": "Ориентир:",
+                "tip": "Крупные шаги планируй на вторую половину лета и ноябрь.",
+            },
+            {
+                "tone": "terra",
+                "eyebrow": "ОТНОШЕНИЯ И БЛИЗКИЕ",
+                "title": "Беречь тепло в доме и не спорить сгоряча",
+                "body": (
+                    "В начале года близкие ждут внимания, а вблизи весеннего солнечного "
+                    "затмения старые недомолвки легко обостряются, если давить на принцип."
+                ),
+                "tip_label": "Ориентир:",
+                "tip": "Договаривайся спокойно и не откладывай важные разговоры.",
+            },
+            {
+                "tone": "gold",
+                "eyebrow": "ЭНЕРГИЯ И РЕСУРС",
+                "title": "Сохранить силы через ровный режим",
+                "body": (
+                    "Главный источник усталости весной — попытка тянуть всё на упрямстве. "
+                    "Сон, паузы и короткий отдых летом быстро вернут ясность головы."
+                ),
+                "tip_label": "Ориентир:",
+                "tip": "Планируй короткую передышку в июне и октябре.",
+            },
+        ],
+        "seasons_p5": [
+            {
+                "tone": "terra",
+                "eyebrow": "ЗИМА  ·  ЯНВАРЬ – ФЕВРАЛЬ 2027",
+                "title": "Собранный январь и проверка в феврале",
+                "body": (
+                    "Январь помогает разложить задачи по полкам, а в феврале важно не спешить "
+                    "с выводами и проверять цифры и обещания."
+                ),
+                "dates_title": "ГЛАВНЫЕ ДАТЫ ЗИМЫ",
+                "dates": [
+                    {"range": "17 янв – 8 фев", "desc": "Спокойная настройка рабочего ритма"},
+                    {"range": "9 – 28 февраля", "desc": "Перепроверка бумаг и договорённостей"},
+                    {"range": "20 – 26 февраля", "desc": "Время беречь нервы и не спорить"},
+                ],
+            },
+            {
+                "tone": "gold",
+                "eyebrow": "ВЕСНА  ·  МАРТ – МАЙ 2027",
+                "title": "От паузы в апреле к разгону в мае",
+                "body": (
+                    "Первая половина весны учит терпению, зато с конца апреля дела сдвигаются "
+                    "с места и май возвращает уверенный рабочий темп."
+                ),
+                "dates_title": "ГЛАВНЫЕ ДАТЫ ВЕСНЫ",
+                "dates": [
+                    {"range": "1 – 15 апреля", "desc": "Отказ от лишней спешки и давления"},
+                    {"range": "19 апр – 14 мая", "desc": "Укрепление рабочих позиций"},
+                    {"range": "18 – 30 мая", "desc": "Хорошее окно для новых задач"},
+                ],
+            },
+        ],
+        "seasons_p6": [
+            {
+                "tone": "gold",
+                "eyebrow": "ЛЕТО  ·  ИЮНЬ – АВГУСТ 2027",
+                "title": "Июньская передышка и обновление в августе",
+                "body": (
+                    "Июнь просит сбавить темп и выдохнуть, а со второй половины июля приходит "
+                    "ощущение свежего ветра и ясных решений в работе."
+                ),
+                "dates_title": "ГЛАВНЫЕ ДАТЫ ЛЕТА",
+                "dates": [
+                    {"range": "10 июн – 4 июл", "desc": "Спокойный режим без гонки"},
+                    {"range": "22 июл – 5 авг", "desc": "Яркий поворот и обновление планов"},
+                    {"range": "12 – 29 августа", "desc": "Сильное время для переговоров"},
+                ],
+            },
+            {
+                "tone": "gold",
+                "eyebrow": "ОСЕНЬ  ·  СЕНТЯБРЬ – НОЯБРЬ 2027",
+                "title": "Ровная осень и плоды в ноябре",
+                "body": (
+                    "Сентябрь продолжает летний подъём, октябрь подходит для сверки бюджетов, "
+                    "а ноябрь приносит заметную отдачу по проектам."
+                ),
+                "dates_title": "ГЛАВНЫЕ ДАТЫ ОСЕНИ",
+                "dates": [
+                    {"range": "1 – 15 сентября", "desc": "Уверенный рабочий разгон"},
+                    {"range": "7 – 28 октября", "desc": "Аккуратная ревизия смет и бумаг"},
+                    {"range": "1 – 24 ноября", "desc": "Отдача в деньгах и результатах"},
+                ],
+            },
+        ],
+        "seasons_p7": [
+            {
+                "tone": "gold",
+                "eyebrow": "ФИНАЛ ГОДА  ·  ДЕКАБРЬ 2027",
+                "title": "Тёплый декабрь и подведение итогов",
+                "body": (
+                    "Декабрь закрепляет всё, что было выстроено за второе полугодие: первая "
+                    "половина удачна для покупок, конец месяца — для дома и близких."
+                ),
+                "dates_title": "ГЛАВНЫЕ ДАТЫ ДЕКАБРЯ",
+                "dates": [
+                    {"range": "1 – 14 декабря", "desc": "Закрытие сделок и крупных покупок"},
+                    {"range": "15 – 24 декабря", "desc": "Фиксация договорённостей на год"},
+                    {"range": "25 – 31 декабря", "desc": "Спокойный отдых с близкими"},
+                ],
+            },
+            {
+                "tone": "gold",
+                "eyebrow": "ПЕРЕДЫШКИ И ОТПУСК",
+                "title": "Лучшие окна для отдыха в 2027 году",
+                "body": (
+                    "Самое удачное время, чтобы сменить обстановку и восстановить силы — "
+                    "конец июня, первая половина сентября и середина октября."
+                ),
+                "dates_title": "ОКНА ДЛЯ ОТПУСКА И ПАУЗ",
+                "dates": [
+                    {"range": "14 июн – 4 июл", "desc": "Тихая пауза перед летним рывком"},
+                    {"range": "1 – 14 сентября", "desc": "Лёгкий отдых на подъёме"},
+                    {"range": "10 – 22 октября", "desc": "Короткая осенняя перезагрузка"},
+                ],
+            },
+        ],
+        "calendar_green": [
+            {"range": "17 янв – 8 фев", "title": "Собранный старт", "desc": "Время разложить дела по полочкам и задать понятный ритм."},
+            {"range": "19 апр – 14 мая", "title": "Весенний разгон", "desc": "Укрепление позиций на работе и движение по важным проектам."},
+            {"range": "22 июл – 5 авг", "title": "Свежий поворот", "desc": "Удачный момент для смелых планов и обновления целей."},
+            {"range": "12 – 29 августа", "title": "Окно переговоров", "desc": "Благоприятное время для договорённостей, союзов и бумаг."},
+            {"range": "1 – 24 ноября", "title": "Денежная отдача", "desc": "Спокойный сбор результата от выстроенной за год работы."},
+            {"range": "1 – 14 декабря", "title": "Уверенный финиш", "desc": "Удачные покупки, закрытие задач и фиксация итогов года."},
+        ],
+        "calendar_amber": [
+            {"range": "9 – 28 февраля", "title": "Внимание к бумагам", "desc": "Перепроверять цифры и не принимать поспешных решений."},
+            {"range": "1 – 15 апреля", "title": "Весенняя пауза", "desc": "Не давить силой там, где обстоятельства просят выдержки."},
+            {"range": "10 июн – 4 июл", "title": "Летнее замедление", "desc": "Сбавить обороты, доделать мелочи и не спешить со стартами."},
+            {"range": "7 – 28 октября", "title": "Осенняя сверка", "desc": "Спокойно проверить сметы и не спорить по пустякам."},
+        ],
+        "calendar_pivots": [
+            {"range": "20 февраля", "title": "Первая развилка года", "desc": "Проясняется, какие старые привычки в делах пора менять."},
+            {"range": "13 апреля", "title": "Снятие тормоза", "desc": "Застрявшие весенние задачи начинают двигаться вперёд."},
+            {"range": "4 августа", "title": "Главная точка лета", "desc": "Начало нового личного цикла и ясность в приоритетах."},
+            {"range": "24 декабря", "title": "Закрепление итога", "desc": "Твёрдая фиксация достигнутого статуса и планов дальше."},
+        ],
+        "three_rules": [
+            {"title": "Весной выдержка сильнее напора", "body": "До середины апреля не ломай стены лбом — спокойная пауза сохранит отношения и деньги."},
+            {"title": "Не беги на ретро-Меркурии", "body": "Когда переговоры буксуют, используй паузу для проверки деталей и старых связей."},
+            {"title": "Делай ставку на август и ноябрь", "body": "Основные шаги в работе и финансах планируй на второе полугодие — там отдача выше."},
+        ],
+        "finale_wish": "«Пусть твой 2027 год принесёт ясность в решениях и тепло в доме.»",
+    }
+
+
+def _kasimov_calc(*, has_birth_time: bool = True):
+    from datetime import datetime
+
+    from astro_core.forecast_2027 import compute_forecast_2027
+
+    return compute_forecast_2027(
+        datetime.fromisoformat("1970-08-04T01:00:00"),
+        54.9411,
+        41.3964,
+        "Europe/Moscow",
+        city="Касимов",
+        has_birth_time=has_birth_time,
+    )
+
+
+def test_forecast_2027_build_user_with_and_without_birth_time() -> None:
+    calc_time = _kasimov_calc(has_birth_time=True)
+    user_time = forecast_2027.build_user(calc_time, ClientGender.MALE, has_birth_time=True)
+
+    assert "Пол получателя: мужской" in user_time
+    assert "Углы карты:" in user_time
+    assert "Соляр 2027 года" in user_time
+    assert "Помесячная кривая 2027 года" in user_time
+    assert "верни 3 карточки" in user_time
+
+    calc_notime = _kasimov_calc(has_birth_time=False)
+    user_notime = forecast_2027.build_user(calc_notime, ClientGender.FEMALE, has_birth_time=False)
+
+    assert "Пол получателя: женский" in user_notime
+    assert "Углы карты:" not in user_notime
+    assert "Куспиды домов" not in user_notime
+    assert "Соляр 2027 года" not in user_notime
+    assert "Суточный диапазон Луны" in user_notime
+    assert "верни ровно 2 карточки" in user_notime
+
+
+def test_forecast_2027_schema_parse_and_pdf_profile_bridge() -> None:
+    from app.services import forecast_2027_pdf
+
+    raw_json = "```json\n" + json.dumps(_forecast_2027_payload(), ensure_ascii=False) + "\n```"
+    content = forecast_2027.parse(raw_json)
+    assert content is not None
+    assert len(content.calendar_green) == 6
+
+    profile = forecast_2027.build_profile(
+        content,
+        name="Николай",
+        birth_date_human=forecast_2027.format_birth_date_ru(date(1970, 8, 4)),
+        birth_time="01:00",
+        has_birth_time=True,
+        city="Касимов",
+        sun_sign_label="Лев",
+    )
+    assert profile["birth_date_human"] == "4 августа 1970"
+    svgs, pdf_warnings = forecast_2027_pdf.build_all_svgs(
+        profile, _kasimov_calc()["monthly_curve_2027"]
+    )
+    assert len(svgs) == forecast_2027_pdf.TOTAL_PAGES
+    assert pdf_warnings == []
+
+    # Дубль месяца в chart_callouts и неверная длина списка должны падать при parse_or_raise.
+    broken = _forecast_2027_payload()
+    broken["chart_callouts"][1]["month"] = 2
+    assert forecast_2027.parse(json.dumps(broken, ensure_ascii=False)) is None
+
+    short_cal = _forecast_2027_payload()
+    short_cal["calendar_green"] = short_cal["calendar_green"][:5]
+    with pytest.raises(ValueError, match="calendar_green"):
+        forecast_2027.parse_or_raise(json.dumps(short_cal, ensure_ascii=False))
+
+
+def test_forecast_2027_check_draft_clean_and_violations() -> None:
+    calc_time = _kasimov_calc(has_birth_time=True)
+    clean_payload = _forecast_2027_payload(has_birth_time=True)
+    # Бытовые «в доме», «солнце» и дозированный сленг («ретроградный Меркурий», «Юпитер», «Соляр») не штрафуются.
+    clean_payload["summary_plain"] += " Тёплое солнце лета принесёт уют и спокойствие в доме."
+    assert forecast_2027.check_draft(clean_payload, calc_time, has_birth_time=True) == []
+
+    # Тяжёлый жаргон: квадратура, орбис, 4-й дом, ASC, градус, не-Меркурий ретро.
+    jargon_payload = _forecast_2027_payload(has_birth_time=True)
+    jargon_payload["themes_cards"][0]["body"] = (
+        "Сильная квадратура с орбисом 1° задевает 4-й дом и ASC, а ретроградный Марс даёт накал."
+    )
+    jargon_warnings = forecast_2027.check_draft(jargon_payload, calc_time, has_birth_time=True)
+    assert any(w.kind == "jargon" for w in jargon_warnings)
+
+    # Перебор лёгкого сленга (> 8 упоминаний планет и Соляра).
+    excess_payload = _forecast_2027_payload(has_birth_time=True)
+    excess_payload["themes_cards"][0]["body"] = (
+        "Юпитер и Сатурн держат ритм, Марс ускоряет, Венера помогает, Уран удивляет, "
+        "Нептун смягчает, Плутон углубляет, Меркурий уточняет, а Соляр задаёт общий фон года."
+    )
+    excess_warnings = forecast_2027.check_draft(excess_payload, calc_time, has_birth_time=True)
+    assert any(w.kind == "slang_excess" for w in excess_warnings)
+
+    # Утечка при неизвестном времени рождения.
+    notime_payload = _forecast_2027_payload(has_birth_time=False)
+    notime_payload["summary_plain"] = (
+        "Без времени рождения детали скрыты, но новый солярный год всё равно подскажет верный шаг."
+    )
+    notime_warnings = forecast_2027.check_draft(notime_payload, calc_time, has_birth_time=False)
+    assert any(w.kind == "no_time_leak" for w in notime_warnings)
+
+    # Запрещёнка (%, markdown, тема смерти) и переполнение карточки.
+    bad_payload = _forecast_2027_payload(has_birth_time=True)
+    bad_payload["calendar_amber"][0]["desc"] = "Вероятность 90%, **риск смерти** и тяжёлого срыва."
+    bad_payload["three_rules"][0]["body"] = "Очень длинный совет для проверки переполнения карточки. " * 7
+    bad_warnings = forecast_2027.check_draft(bad_payload, calc_time, has_birth_time=True)
+    kinds = {w.kind for w in bad_warnings}
+    assert "forbidden" in kinds
+    assert "layout" in kinds
+
+
+def test_forecast_2027_edit_build_user_and_parse() -> None:
+    calc_time = _kasimov_calc(has_birth_time=True)
+    draft_obj = forecast_2027.Forecast2027Content.model_validate(_forecast_2027_payload())
+    draft_json = forecast_2027.to_draft(draft_obj)
+
+    user_msg = forecast_2027_edit.build_user(
+        calc_time,
+        ClientGender.FEMALE,
+        draft_json=draft_json,
+        request="Сделай заголовок февраля мягче",
+        has_birth_time=True,
+    )
+
+    assert "<черновик>" in user_msg
+    assert "<просьба>\nСделай заголовок февраля мягче\n</просьба>" in user_msg
+    assert "Пол получателя: женский" in user_msg
+    assert forecast_2027_edit.parse(draft_json) == draft_obj
+
