@@ -76,8 +76,13 @@ FROM python:3.13-slim-bookworm
 
 # В slim-образе нет базы таймзон: ZoneInfo("Europe/Moscow") падает с
 # ZoneInfoNotFoundError, а на ней держится весь расчёт натальной карты.
+# librsvg2-bin, ghostscript и fontconfig нужны для рендера PDF-прогноза 2027.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends tzdata \
+    && apt-get install -y --no-install-recommends \
+    tzdata \
+    librsvg2-bin \
+    ghostscript \
+    fontconfig \
     && rm -rf /var/lib/apt/lists/*
 
 # Логи в docker logs сразу, без буферизации stdout.
@@ -89,6 +94,13 @@ RUN useradd --create-home --uid 10001 app
 
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --from=builder --chown=app:app /app/backend /app/backend
+
+# Регистрируем комплектные шрифты в fontconfig для rsvg-convert (PDF-прогноз 2027),
+# чтобы переносы строк и кегли в контейнере совпадали с локальной сборкой.
+RUN mkdir -p /usr/local/share/fonts/astro \
+    && cp /app/backend/app/assets/fonts/*.ttf /usr/local/share/fonts/astro/ \
+    && chmod 0644 /app/backend/app/assets/fonts/*.ttf /usr/local/share/fonts/astro/*.ttf \
+    && fc-cache -f
 
 # Собранный фронт кладём туда же, где он лежит в репозитории (frontend/dist):
 # так путь в app/main.py один и тот же в контейнере и при локальном запуске.
@@ -112,5 +124,5 @@ EXPOSE 8000
 # его. --forwarded-allow-ips=* безопасен ровно потому, что порт 8000 наружу не
 # опубликован: достучаться до него можно только из сети compose.
 CMD ["uvicorn", "app.main:app", \
-     "--host", "0.0.0.0", "--port", "8000", \
-     "--proxy-headers", "--forwarded-allow-ips", "*"]
+    "--host", "0.0.0.0", "--port", "8000", \
+    "--proxy-headers", "--forwarded-allow-ips", "*"]
