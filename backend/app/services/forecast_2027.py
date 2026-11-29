@@ -15,19 +15,16 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Any
 
-from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.models import ClientGender, Order, OrderStatus, ReportType, User
 from app.services import charts, events, orders
 from astro_core.forecast_2027 import compute_forecast_2027
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_PRICE_RUB = 490
 _NAME_MAX = 60
 _GIFT_FROM_MAX = 80
 
@@ -45,16 +42,12 @@ class Recipient:
 
 def price_rub() -> int:
     """Актуальная цена прогноза на 2027 год в рублях из .env (дефолт 490 ₽)."""
-    try:
-        return get_settings().forecast_2027_price_rub
-    except ValidationError:
-        # В тестах без заполненного .env (DEEPSEEK_API_KEY, DATABASE_URL) берём дефолт.
-        return DEFAULT_PRICE_RUB
+    return orders.price_rub(ReportType.FORECAST_2027)
 
 
 def price_kop() -> int:
     """Цена прогноза на 2027 год в копейках."""
-    return price_rub() * 100
+    return orders.price(ReportType.FORECAST_2027)
 
 
 def recipient_key(forecast_data: dict[str, Any]) -> tuple[Any, ...]:

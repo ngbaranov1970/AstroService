@@ -39,16 +39,17 @@ DELIVERY_TIME = timedelta(hours=24)
 # Потолок строк на экране заказов: при паре продаж в день это месяцы.
 LIST_LIMIT = 100
 
-# Заказы, которые владелец готовит руками: натал и пара из бота. Один экран,
-# одна карточка — отличает их VipOrder.is_pair.
-VIP_TYPES = (ReportType.VIP_NATAL, ReportType.VIP_PAIR)
+# Заказы, которые владелец готовит руками: натал, пара и прогноз 2027.
+# Один экран и одна карточка — тип и подарочность различают свойства VipOrder.
+VIP_TYPES = (ReportType.VIP_NATAL, ReportType.VIP_PAIR, ReportType.FORECAST_2027)
 
 
 @dataclass(frozen=True, slots=True)
 class VipOrder:
     """Заказ с покупателем и картой — всё, что нужно строке и карточке.
 
-    `chart` бывает None: карту человек вправе удалить, а заказ остаётся.
+    `chart` бывает None: карту человек вправе удалить, либо это подарочный
+    прогноз 2027, где карта покупателя не создаётся.
     """
 
     order: Order
@@ -59,6 +60,16 @@ class VipOrder:
     def is_pair(self) -> bool:
         """Разбор пары из бота: партнёр лежит в order.pair_data."""
         return self.order.report_type is ReportType.VIP_PAIR
+
+    @property
+    def is_forecast_2027(self) -> bool:
+        """Личный прогноз на 2027 год (PDF, 10 страниц)."""
+        return self.order.report_type is ReportType.FORECAST_2027
+
+    @property
+    def is_gift(self) -> bool:
+        """Подарочный заказ прогноза 2027 (данные получателя в forecast_data)."""
+        return self.is_forecast_2027 and bool((self.order.forecast_data or {}).get("is_gift"))
 
     @property
     def due_at(self) -> datetime | None:
@@ -181,6 +192,29 @@ CLIENT_PAID_PAIR_TEXT = (
     "Разбор вашей пары будет готов в течение суток, но, как правило, гораздо быстрее. "
     "Пришлю его сюда, в этот диалог."
 )
+CLIENT_PAID_2027_TEXT = (
+    "Оплата получена, спасибо! "
+    "Личный прогноз на 2027 год (PDF, 10 страниц) будет готов в течение суток, "
+    "но, как правило, гораздо быстрее. Пришлю документ сюда, в этот диалог."
+)
+
+
+def _client_paid_text(item: VipOrder) -> str:
+    """Текст подтверждения оплаты для лички клиента по типу заказа."""
+    if item.is_forecast_2027:
+        return CLIENT_PAID_2027_TEXT
+    if item.is_pair:
+        return CLIENT_PAID_PAIR_TEXT
+    return CLIENT_PAID_TEXT
+
+
+def _owner_tag(item: VipOrder) -> str:
+    """Короткая пометка типа заказа в уведомлении владельцу (без ПДн получателя)."""
+    if item.is_forecast_2027:
+        return " (2027, подарок)" if item.is_gift else " (2027)"
+    if item.is_pair:
+        return " (пара)"
+    return ""
 
 
 def owner_paid_text(item: VipOrder, *, client_note: str) -> str:
@@ -190,7 +224,7 @@ def owner_paid_text(item: VipOrder, *, client_note: str) -> str:
     due = item.due_at.astimezone(MOSCOW) if item.due_at else None
     lines = [
         (
-            f"Оплачен VIP-заказ №{order.id}{' (пара)' if item.is_pair else ''}: "
+            f"Оплачен VIP-заказ №{order.id}{_owner_tag(item)}: "
             f"{who}, {order.amount // 100} ₽."
         ),
         f"Сдать до {due:%d.%m %H:%M} МСК." if due else "Срок не посчитан: нет paid_at.",
@@ -231,7 +265,7 @@ async def notify_paid(order_id: int) -> None:
     try:
         [result] = await vk_api.send_messages(
             [int(item.user.external_id)],
-            CLIENT_PAID_PAIR_TEXT if item.is_pair else CLIENT_PAID_TEXT,
+            _client_paid_text(item),
             random_id=_random_id(order_id, "client"),
         )
         if not result.delivered:

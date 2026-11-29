@@ -30,6 +30,7 @@ import logging
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -71,6 +72,8 @@ PRICES: dict[ReportType, int] = {
     # Пара из VK-бота с ручной вычиткой. 1 ₽ — на время сверки цепочки на проде.
     # TODO: вернуть 39_000 (как у разбора в приложении) после ручного прохода.
     ReportType.VIP_PAIR: 49_900,
+    # Дефолт ранней цены 490 ₽ при запуске без .env; актуальная цена читается из настроек.
+    ReportType.FORECAST_2027: 49_000,
 }
 
 # Что человек видит в форме оплаты и в выписке банка. Персональных данных
@@ -80,15 +83,26 @@ TITLES: dict[ReportType, str] = {
     ReportType.VIP_NATAL: "VIP-разбор натальной карты",
     ReportType.PAIR_FULL: "Разбор совместимости",
     ReportType.VIP_PAIR: "Разбор пары с астрологом",
+    ReportType.FORECAST_2027: "Личный прогноз на 2027 год",
 }
+
+
+def _forecast_2027_price() -> int:
+    """Актуальная цена прогноза 2027 в копейках из .env (дефолт 49_000 без .env)."""
+    try:
+        return get_settings().forecast_2027_price_rub * 100
+    except ValidationError:
+        # В тестах без заполненного .env (DEEPSEEK_API_KEY, DATABASE_URL) берём дефолт.
+        return PRICES[ReportType.FORECAST_2027]
 
 
 def price(report_type: ReportType) -> int:
     """Цена в копейках. Бросает NotForSaleError, если тип не продаётся."""
-    try:
-        return PRICES[report_type]
-    except KeyError as e:
-        raise NotForSaleError(f"Тип отчёта {report_type.value} не продаётся") from e
+    if report_type not in PRICES:
+        raise NotForSaleError(f"Тип отчёта {report_type.value} не продаётся")
+    if report_type is ReportType.FORECAST_2027:
+        return _forecast_2027_price()
+    return PRICES[report_type]
 
 
 def price_rub(report_type: ReportType) -> int:

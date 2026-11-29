@@ -56,7 +56,7 @@ templates.env.globals["pair_price_rub"] = PAIR_PRICE_RUB
 
 # Дата редакции оферты и политики. Меняется вместе с текстом: человек должен
 # видеть, ту ли версию он принимал.
-REVISION_DATE = "15 октября 2026 г."
+REVISION_DATE = "29 ноября 2026 г."
 
 router = APIRouter(include_in_schema=False)
 
@@ -70,6 +70,8 @@ def _page(request: Request, template: str) -> Response:
             "merchant": MERCHANT,
             "price": PRICE_RUB,
             "pair_price": PAIR_PRICE_RUB,
+            # Цену прогноза 2027 читаем на каждом запросе: она переключается через .env.
+            "forecast_2027_price": orders.price_rub(ReportType.FORECAST_2027),
             "revision": REVISION_DATE,
         },
     )

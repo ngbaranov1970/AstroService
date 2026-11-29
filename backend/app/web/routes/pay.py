@@ -31,7 +31,7 @@ VIP-разбор: его заказ заводит владелец в адми�
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -45,7 +45,17 @@ from app.config import get_settings
 from app.db import get_session
 from app.models import Chart, Order, OrderStatus, Pair, ReportType, User
 from app.payments import yookassa
-from app.services import charts, events, orders, pairs, reports, users, vip, vip_pair
+from app.services import (
+    charts,
+    events,
+    forecast_2027,
+    orders,
+    pairs,
+    reports,
+    users,
+    vip,
+    vip_pair,
+)
 from app.web import deps
 from app.web.templating import templates
 
@@ -65,10 +75,12 @@ DEFAULT_PAIR_TYPE = ReportType.PAIR_FULL
 # платил до 08.10.2026.
 RETURN_CHART_TYPE = ReportType.FULL_NATAL
 
-# Платные типы, которые открытая страница не продаёт: VIP оплачивается
-# только по ссылке заказа из админки (docs/sales-policy.md). Иначе его
-# купили бы без переписки, и владелец узнал бы о заказе из выписки.
-_ORDER_ONLY_TYPES = frozenset({ReportType.VIP_NATAL, ReportType.VIP_PAIR})
+# Платные типы, которые открытая страница не продаёт: VIP и прогноз 2027
+# оплачиваются только по ссылке заказа (/pay/order/<token>). Иначе их купили бы
+# без диалога и анкеты получателя.
+_ORDER_ONLY_TYPES = frozenset(
+    {ReportType.VIP_NATAL, ReportType.VIP_PAIR, ReportType.FORECAST_2027}
+)
 
 # Платные типы, адресуемые парой. Реестр в services/reports.py закрытый
 # (_PAIR_TYPES), а здесь нужна только платная его часть.
@@ -145,7 +157,11 @@ async def pay_start(
     except (orders.OrderError, yookassa.PaymentError) as e:
         # Заказ мог успеть записаться, а платёж — нет; откатываем, чтобы не
         # копить строки, за которые никто не платил.
-        subject = f"пары {target.pair.id}" if target.pair else f"карты {target.chart.id}"
+        subject = (
+            f"пары {target.pair.id}"
+            if target.pair
+            else f"карты {target.chart.id if target.chart else '?'}"
+        )
         await session.rollback()
         logger.warning("Оплата %s не началась: %s", subject, e)
         # Перечитываем всё: откат помечает объекты устаревшими, а их поля
@@ -223,7 +239,9 @@ async def pay_done(
                 session, target.pair.id, order.report_type
             ) is None:
                 generation.schedule_pair(background, target.pair, order.report_type)
-        elif await reports.get_report(session, target.chart.id, order.report_type) is None:
+        elif target.chart is not None and (
+            await reports.get_report(session, target.chart.id, order.report_type) is None
+        ):
             generation.schedule(background, target.chart, order.report_type)
 
     if back == orders.BACK_APP:
@@ -249,7 +267,11 @@ async def pay_done(
             "title": orders.title(order.report_type if order else target.rtype),
             # Имя владельца — только у разбора карты: страницу открывает кто
             # угодно по ссылке, а за парой стоят данные двоих.
-            "owner_name": target.chart.person_name if target.pair is None else None,
+            "owner_name": (
+                target.chart.person_name
+                if target.pair is None and target.chart is not None
+                else None
+            ),
             # Ссылка обратно в Mini App — только для пришедших из VK: у
             # остальных приложения, куда возвращаться, нет.
             "vk_return_url": _vk_return_url(target) if back == orders.BACK_VK else None,
@@ -268,7 +290,7 @@ async def vip_pay_page(request: Request, order_token: str, session: SessionDep) 
     return templates.TemplateResponse(
         request,
         "pay.html",
-        _page_context(target, paid=paid, form_action=f"/pay/order/{order_token}"),
+        _page_context(target, paid=paid, form_action=f"/pay/order/{order_token}", order=order),
     )
 
 
@@ -276,11 +298,14 @@ async def vip_pay_page(request: Request, order_token: str, session: SessionDep) 
 async def vip_pay_start(request: Request, order_token: str, session: SessionDep) -> Response:
     """Кнопка оплаты VIP: платёж по заказу, а если тот мёртв — по новому.
 
-    Новый заказ заводится на те же карту и покупателя, и возврат из ЮKassa
+    Новый заказ заводится на те же карту/профиль и покупателя, и возврат из ЮKassa
     придёт уже по его токену. Ссылка в личке поэтому не протухает.
     """
     target, order = await _vip_context(session, order_token)
     form_action = f"/pay/order/{order_token}"
+    # Сохраняем до возможного rollback: после отката ORM-объект устаревает.
+    order_id = order.id
+    rtype_value = target.rtype.value
 
     def return_path(o: Order) -> str:
         return f"/pay/order/{o.token}/done"
@@ -288,24 +313,30 @@ async def vip_pay_start(request: Request, order_token: str, session: SessionDep)
     try:
         if order.report_type is ReportType.VIP_PAIR:
             confirmation_url = await _begin_pair_payment(session, order, return_path)
+        elif order.report_type is ReportType.FORECAST_2027:
+            confirmation_url = await _begin_forecast_2027_payment(session, order, return_path)
         else:
             confirmation_url = await _begin_payment(session, target, return_path)
     except (orders.OrderError, yookassa.PaymentError) as e:
         await session.rollback()
-        logger.warning("Оплата VIP по карте %s не началась: %s", target.chart.id, e)
+        logger.warning("Оплата %s (заказ %s) не началась: %s", rtype_value, order_id, e)
         # Перечитываем по той же причине, что в pay_start: после отката
         # шаблон не может догрузить поля устаревших объектов.
-        target, _ = await _vip_context(session, order_token)
+        target, order = await _vip_context(session, order_token)
         return templates.TemplateResponse(
             request,
             "pay.html",
-            _page_context(target, paid=False, error=_HUMAN_ERROR, form_action=form_action),
+            _page_context(
+                target, paid=False, error=_HUMAN_ERROR, form_action=form_action, order=order
+            ),
         )
 
     await session.commit()
     if confirmation_url is None:
         return templates.TemplateResponse(
-            request, "pay.html", _page_context(target, paid=True, form_action=form_action)
+            request,
+            "pay.html",
+            _page_context(target, paid=True, form_action=form_action, order=order),
         )
     return RedirectResponse(confirmation_url, status.HTTP_303_SEE_OTHER)
 
@@ -320,7 +351,7 @@ async def vip_pay_done(
     try:
         just_paid = await orders.sync_status(session, order)
         if just_paid:
-            await _log_pair_paid(session, order)
+            await _log_bot_paid(session, order)
         await session.commit()
         # Деньги зачислил возврат, а не вебхук — уведомление шлём отсюда.
         if just_paid:
@@ -331,6 +362,8 @@ async def vip_pay_done(
         target, order = await _vip_context(session, order_token)
 
     paid_at = order.paid_at if order.is_paid else None
+    is_forecast_2027 = order.report_type is ReportType.FORECAST_2027
+    is_gift = is_forecast_2027 and bool((order.forecast_data or {}).get("is_gift"))
     return templates.TemplateResponse(
         request,
         "pay_done.html",
@@ -338,6 +371,8 @@ async def vip_pay_done(
             "chart": target.chart,
             "is_pair": False,
             "is_vip": True,
+            "is_forecast_2027": is_forecast_2027,
+            "is_gift": is_gift,
             "chart_token": target.token,
             "chart_url": _app_url(target.app_path),
             "pay_path": f"/pay/order/{order_token}",
@@ -345,7 +380,11 @@ async def vip_pay_done(
             "paid": order.is_paid,
             "title": orders.title(order.report_type),
             "due_at": paid_at + vip.DELIVERY_TIME if paid_at is not None else None,
-            "owner_name": target.chart.person_name,
+            "owner_name": (
+                target.chart.person_name
+                if target.chart is not None and not is_gift
+                else None
+            ),
             "vk_return_url": None,
         },
     )
@@ -354,16 +393,21 @@ async def vip_pay_done(
 async def _vip_context(session: AsyncSession, order_token: str) -> tuple[_Target, Order]:
     """VIP-заказ по токену из ссылки и то, что по нему покупают. Иначе 404.
 
-    Покупатель и карта берутся из заказа: их выбрал владелец в админке, а не
-    тот, кто открыл ссылку.
+    Покупатель и карта берутся из заказа. У подарочного forecast_2027 карты нет
+    (chart_id=None), но обязан быть forecast_data с профилем получателя.
     """
     order = await orders.get_by_token(session, order_token)
     if order is None or order.report_type not in _ORDER_ONLY_TYPES:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Такого заказа нет")
-    # Карту человек мог удалить — платить тогда не за что.
-    chart = await session.get(Chart, order.chart_id) if order.chart_id is not None else None
     owner = await users.get_by_id(session, order.user_id)
-    if chart is None or owner is None:
+    if owner is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Такого заказа нет")
+    chart = await session.get(Chart, order.chart_id) if order.chart_id is not None else None
+    if order.report_type is ReportType.FORECAST_2027:
+        if not order.forecast_data:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Такого заказа нет")
+    elif chart is None:
+        # Для натального VIP и пары без карты покупателя платить не за что.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Такого заказа нет")
     return _Target(chart=chart, pair=None, owner=owner, rtype=order.report_type), order
 
@@ -371,8 +415,8 @@ async def _vip_context(session: AsyncSession, order_token: str) -> tuple[_Target
 async def _vip_paid(session: AsyncSession, target: _Target, order: Order) -> bool:
     """Оплачено ли то, что продаёт эта ссылка.
 
-    У пары — по партнёру из заказа, а не по карте клиента: вторая пара того
-    же человека иначе показалась бы оплаченной.
+    У пары и прогноза 2027 — по партнёру/получателю из заказа, а не по карте
+    клиента: покупка себе не должна блокировать покупку подарка и наоборот.
     """
     if order.report_type is ReportType.VIP_PAIR:
         if order.is_paid or order.pair_data is None:
@@ -381,20 +425,26 @@ async def _vip_paid(session: AsyncSession, target: _Target, order: Order) -> boo
             session, user_id=order.user_id, chart_id=order.chart_id, pair_data=order.pair_data
         )
         return paid is not None
+    if order.report_type is ReportType.FORECAST_2027:
+        if order.is_paid or order.forecast_data is None:
+            return order.is_paid
+        paid = await forecast_2027.find_paid(
+            session, user_id=order.user_id, forecast_data=order.forecast_data
+        )
+        return paid is not None
     return await orders.has_paid(
         session, user_id=target.owner.id, report_type=target.rtype, **target.address
     )
 
 
-async def _begin_pair_payment(
-    session: AsyncSession, order: Order, return_path: Callable[[Order], str]
+async def _begin_reopenable_payment(
+    session: AsyncSession,
+    order: Order,
+    return_path: Callable[[Order], str],
+    reopen_fn: Callable[[AsyncSession, Order], Awaitable[Order]],
 ) -> str | None:
-    """То же, что _begin_payment, для заказа пары: адрес формы, None — уже оплачено.
-
-    Новый заказ после мёртвого платежа заводит vip_pair.reopen — он несёт
-    партнёра и черновик; _new_order завёл бы заказ без пары.
-    """
-    order = await vip_pair.reopen(session, order)
+    """Общий старт платежа для заказов с reopen() (VIP_PAIR и FORECAST_2027)."""
+    order = await reopen_fn(session, order)
     if order.is_paid:
         return None
     if order.confirmation_url:
@@ -402,23 +452,47 @@ async def _begin_pair_payment(
         if order.is_paid:
             return None
         if order.status is not OrderStatus.PENDING:
-            order = await vip_pair.reopen(session, order)
+            order = await reopen_fn(session, order)
     return await orders.start_payment(
         session, order, return_url=_absolute(return_path(order))
     )
 
 
-async def _log_pair_paid(session: AsyncSession, order: Order) -> None:
-    """Событие воронки ПАРЫ при зачислении. ref — из заказа: диалога здесь нет."""
-    if order.report_type is not ReportType.VIP_PAIR:
+async def _begin_pair_payment(
+    session: AsyncSession, order: Order, return_path: Callable[[Order], str]
+) -> str | None:
+    """То же, что _begin_payment, для заказа пары: переносит pair_data и черновик."""
+    return await _begin_reopenable_payment(session, order, return_path, vip_pair.reopen)
+
+
+async def _begin_forecast_2027_payment(
+    session: AsyncSession, order: Order, return_path: Callable[[Order], str]
+) -> str | None:
+    """Старт платежа по заказу прогноза 2027: переносит forecast_data и черновик."""
+    return await _begin_reopenable_payment(session, order, return_path, forecast_2027.reopen)
+
+
+async def _log_bot_paid(session: AsyncSession, order: Order) -> None:
+    """Событие воронки бота при зачислении (VIP_PAIR и FORECAST_2027)."""
+    if order.report_type is ReportType.VIP_PAIR:
+        await events.log(
+            session,
+            events.BOT_PAIR_PAID,
+            user_id=order.user_id,
+            order_id=order.id,
+            ref=(order.pair_data or {}).get("ref"),
+        )
         return
-    await events.log(
-        session,
-        events.BOT_PAIR_PAID,
-        user_id=order.user_id,
-        order_id=order.id,
-        ref=(order.pair_data or {}).get("ref"),
-    )
+    if order.report_type is ReportType.FORECAST_2027:
+        data = order.forecast_data or {}
+        await events.log(
+            session,
+            events.F2027_PAID,
+            user_id=order.user_id,
+            order_id=order.id,
+            is_gift=bool(data.get("is_gift")),
+            ref=data.get("ref"),
+        )
 
 
 # --- Вебхук ----------------------------------------------------------------
@@ -458,7 +532,7 @@ async def yookassa_webhook(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Повторите позже")
 
     if order is not None and just_paid:
-        await _log_pair_paid(session, order)
+        await _log_bot_paid(session, order)
     await session.commit()
 
     # Генерацию запускает ЗАЧИСЛЕНИЕ, а не оплаченность заказа: то же
@@ -482,13 +556,12 @@ _HUMAN_ERROR = "Не получилось перейти к оплате. Поп
 
 @dataclass(frozen=True, slots=True)
 class _Target:
-    """Что оплачивают: разбор карты или разбор пары.
+    """Что оплачивают: разбор карты, пары или заказ прогноза 2027.
 
-    `chart` заполнен всегда — у парной покупки это сторона A, она же якорь
-    заказа (см. get_or_create_order). Отличает покупки `pair`.
+    `chart` бывает None у подарочного forecast_2027 (карта покупателя не создаётся).
     """
 
-    chart: Chart
+    chart: Chart | None
     pair: Pair | None
     owner: User
     rtype: ReportType
@@ -496,13 +569,18 @@ class _Target:
     @property
     def token(self) -> str:
         """Токен из адреса страницы — пары или карты, смотря что покупают."""
-        return self.pair.token if self.pair is not None else self.chart.token
+        if self.pair is not None:
+            return self.pair.token
+        return self.chart.token if self.chart is not None else ""
 
     @property
     def app_path(self) -> str:
         """Куда во фронте вернуть человека — на экран пары или карты."""
-        kind = "pair" if self.pair is not None else "chart"
-        return f"/{kind}/{self.token}"
+        if self.pair is not None:
+            return f"/pair/{self.token}"
+        if self.chart is not None:
+            return f"/chart/{self.token}"
+        return "/"
 
     @property
     def report_path(self) -> str:
@@ -515,7 +593,9 @@ class _Target:
         """
         if self.pair is not None:
             return f"/pair/{self.token}/report/{self.rtype.value}"
-        return f"/report/{self.token}/{self.rtype.value}"
+        if self.chart is not None:
+            return f"/report/{self.token}/{self.rtype.value}"
+        return "/"
 
     @property
     def address(self) -> dict[str, int]:
@@ -526,7 +606,9 @@ class _Target:
         """
         if self.pair is not None:
             return {"pair_id": self.pair.id}
-        return {"chart_id": self.chart.id}
+        if self.chart is not None:
+            return {"chart_id": self.chart.id}
+        raise ValueError("Target has neither chart nor pair")
 
 
 async def _context(
@@ -682,7 +764,7 @@ def _order_matches(order: Order, target: _Target) -> bool:
     VIP-заказ по токену карты не принимается: у него своя страница возврата,
     а здешняя поставила бы его в генерацию.
     """
-    if order.report_type in _ORDER_ONLY_TYPES:
+    if order.report_type in _ORDER_ONLY_TYPES or target.chart is None:
         return False
     pair_id = target.pair.id if target.pair is not None else None
     return order.chart_id == target.chart.id and order.pair_id == pair_id
@@ -706,22 +788,43 @@ def _page_context(
     back: str = "",
     error: str | None = None,
     form_action: str | None = None,
+    order: Order | None = None,
 ) -> dict:
     """Данные витрины оплаты — одним словарём для шаблона.
 
     `form_action` задаёт VIP-витрина: её кнопка шлёт форму на адрес заказа.
     """
     is_pair = target.pair is not None
+    is_forecast_2027 = target.rtype is ReportType.FORECAST_2027
+    forecast_data = (order.forecast_data if order is not None else None) or {}
+    is_gift = is_forecast_2027 and bool(forecast_data.get("is_gift"))
+
+    # Для прогноза 2027 берём зафиксированную сумму ждущего заказа, чтобы цена на витрине совпадала со счётом ЮKassa.
+    if is_forecast_2027 and order is not None and order.status is OrderStatus.PENDING:
+        display_price = order.amount // 100
+    else:
+        display_price = orders.price_rub(target.rtype)
+
+    if is_pair or is_gift:
+        person_name = None
+    elif is_forecast_2027:
+        rec_name = (forecast_data.get("recipient") or {}).get("name")
+        person_name = rec_name or (target.chart.person_name if target.chart is not None else None)
+    else:
+        person_name = target.chart.person_name if target.chart is not None else None
+
     return {
         "form_action": form_action or f"/pay/{target.token}",
-        # VIP не открывается сразу после оплаты, а приходит в личку —
+        # VIP и прогноз 2027 не открываются сразу после оплаты, а приходят в личку —
         # шаблону это меняет и обещание, и состояние «уже оплачено».
         "is_vip": target.rtype in _ORDER_ONLY_TYPES,
         # Пара из бота: данных рождения на витрине нет — за ней двое людей.
         "is_vip_pair": target.rtype is ReportType.VIP_PAIR,
+        "is_forecast_2027": is_forecast_2027,
+        "is_gift": is_gift,
         "chart": target.chart,
-        # Шаблон по нему решает, показывать ли данные рождения: у пары их на
-        # странице нет — ссылку открывает кто угодно, а за парой двое людей.
+        # Шаблон по нему решает, показывать ли данные рождения: у пары и подарка
+        # их на странице нет (152-ФЗ).
         "is_pair": is_pair,
         "chart_token": target.token,
         # Готовый адрес экрана во фронте: шаблон собрать его не может —
@@ -730,9 +833,9 @@ def _page_context(
         "report_type": target.rtype.value,
         "back": back,
         "title": orders.title(target.rtype),
-        "price": orders.price_rub(target.rtype),
+        "price": display_price,
         "titles": reports.section_titles(target.rtype),
-        "person_name": target.chart.person_name if not is_pair else None,
+        "person_name": person_name,
         "paid": paid,
         "error": error,
     }
