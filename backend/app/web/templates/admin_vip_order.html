@@ -13,7 +13,7 @@
   {% set u = item.user %}
   {% set c = item.chart %}
 
-  <h1>VIP-заказ №{{ o.id }}{% if item.is_pair %} <span class="badge">пара</span>{% endif %}</h1>
+  <h1>VIP-заказ №{{ o.id }}{% if item.is_pair %} <span class="badge">пара</span>{% endif %}{% if item.is_forecast_2027 %} <span class="badge">2027</span>{% if item.is_gift %} <span class="badge">подарок</span>{% endif %}{% endif %}</h1>
   <p class="lead">
     <a href="/admin/vip">все VIP-заказы</a>
     · <a href="/admin/user/{{ u.id }}">карточка человека</a>
@@ -32,33 +32,70 @@
             · <a href="https://vk.ru/id{{ u.external_id }}" target="_blank" rel="noopener">vk.ru/id{{ u.external_id }}</a>
           </td>
         </tr>
-        <tr>
-          <td>{{ "Клиент" if item.is_pair else "Карта" }}</td>
-          <td>
-            {% if c %}
-              {# Сверить с перепиской до отправки ссылки: после оплаты ошибка в
-                 данных — это возврат денег. #}
-              {{ c.person_name or "Без имени" }} ·
-              {{ c.birth_local.strftime("%d.%m.%Y") }}
-              {% if c.time_known %}{{ c.birth_local.strftime("%H:%M") }}{% else %}<span class="badge">время неизвестно</span>{% endif %}
-              · {{ c.place_name }} <span class="muted">({{ c.tz }})</span>
-              · <a href="/r/{{ c.token }}">открыть</a>
-            {% else %}<span class="muted">карта удалена</span>{% endif %}
-          </td>
-        </tr>
-        {% if item.is_pair %}
-          {# Партнёр живёт только в заказе (orders.pair_data): карты и человека
-             в базе под него нет. Без времени он посчитан на 12:00 в городе клиента. #}
-          <tr><td>Партнёр</td><td>{{ partner }}</td></tr>
-          <tr><td>Откуда</td><td>{{ (o.pair_data or {}).get("ref") or "—" }}</td></tr>
-        {% else %}
+        {% if item.is_forecast_2027 %}
+          <tr>
+            <td>Получатель</td>
+            <td>
+              {% if f2027_recipient.has_data %}
+                {{ f2027_recipient.name or "Без имени" }} ·
+                {{ f2027_recipient.birth_date_short }}
+                {% if f2027_recipient.time_known %}
+                  {{ f2027_recipient.birth_time }}
+                {% else %}
+                  <span class="badge">время неизвестно</span>
+                {% endif %}
+                · {{ f2027_recipient.place_label }}
+                {% if f2027_recipient.tz %}<span class="muted">({{ f2027_recipient.tz }})</span>{% endif %}
+                {% if f2027_recipient.sun_sign %} · {{ f2027_recipient.sun_sign }}{% endif %}
+                {% if c %} · <a href="/r/{{ c.token }}">карта</a>{% endif %}
+              {% else %}
+                <span class="muted">данные удалены</span>
+              {% endif %}
+            </td>
+          </tr>
           <tr>
             <td>Пол</td>
             <td>
-              {% if o.client_gender %}{{ "женский" if o.client_gender.value == "female" else "мужской" }}
+              {% set rec_gender = o.client_gender.value if o.client_gender else f2027_recipient.gender %}
+              {% if rec_gender == "female" %}женский
+              {% elif rec_gender == "male" %}мужской
               {% else %}<span class="muted">не указан</span>{% endif %}
             </td>
           </tr>
+          {% if item.is_gift %}
+            <tr><td>Подарок</td><td>да (карта покупателю не создавалась)</td></tr>
+            <tr><td>Подпись на обложке</td><td>{{ f2027_recipient.gift_from or "—" }}</td></tr>
+          {% endif %}
+          <tr><td>Откуда</td><td>{{ f2027_recipient.ref or "—" }}</td></tr>
+        {% else %}
+          <tr>
+            <td>{{ "Клиент" if item.is_pair else "Карта" }}</td>
+            <td>
+              {% if c %}
+                {# Сверить с перепиской до отправки ссылки: после оплаты ошибка в
+                   данных — это возврат денег. #}
+                {{ c.person_name or "Без имени" }} ·
+                {{ c.birth_local.strftime("%d.%m.%Y") }}
+                {% if c.time_known %}{{ c.birth_local.strftime("%H:%M") }}{% else %}<span class="badge">время неизвестно</span>{% endif %}
+                · {{ c.place_name }} <span class="muted">({{ c.tz }})</span>
+                · <a href="/r/{{ c.token }}">открыть</a>
+              {% else %}<span class="muted">карта удалена</span>{% endif %}
+            </td>
+          </tr>
+          {% if item.is_pair %}
+            {# Партнёр живёт только в заказе (orders.pair_data): карты и человека
+               в базе под него нет. Без времени он посчитан на 12:00 в городе клиента. #}
+            <tr><td>Партнёр</td><td>{{ partner }}</td></tr>
+            <tr><td>Откуда</td><td>{{ (o.pair_data or {}).get("ref") or "—" }}</td></tr>
+          {% else %}
+            <tr>
+              <td>Пол</td>
+              <td>
+                {% if o.client_gender %}{{ "женский" if o.client_gender.value == "female" else "мужской" }}
+                {% else %}<span class="muted">не указан</span>{% endif %}
+              </td>
+            </tr>
+          {% endif %}
         {% endif %}
         <tr><td>Сумма</td><td>{{ o.amount // 100 }} ₽</td></tr>
         <tr><td>Заведён</td><td>{{ o.created_at | msk }}</td></tr>
@@ -86,7 +123,7 @@
         Текст для лички
         <textarea rows="4" style="width: 100%" readonly onclick="this.select()">{{ title }} — {{ price }} ₽.
 Оплатить можно здесь: {{ pay_url }}
-После оплаты пришлю разбор сюда в течение {{ delivery_hours }} часов.</textarea>
+После оплаты пришлю {{ "PDF (10 страниц)" if item.is_forecast_2027 else "разбор" }} сюда в течение {{ delivery_hours }} часов.</textarea>
       </label>
     {% else %}
       <p class="error">Платежи не настроены: в .env нет ключей ЮKassa или PUBLIC_BASE_URL.</p>
@@ -114,7 +151,7 @@
      платный вызов модели. Поля не гасим — disabled-поле не уходит в POST. #}
   {% set llm_submit = "document.querySelectorAll('form.llm button').forEach(b => b.disabled = true); this.querySelector('.waiting').hidden = false" %}
 
-  <h2>Текст разбора</h2>
+  <h2>{{ "Текст и PDF прогноза" if item.is_forecast_2027 else "Текст разбора" }}</h2>
 
   {# Выбор модели у каждой llm-формы свой: поле уходит только со своей формой. #}
   {% macro model_select() %}
@@ -127,7 +164,9 @@
 
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 
-  {% if o.delivered_at %}
+  {% if item.is_forecast_2027 %}
+    {% include "_admin_vip_forecast_2027.html" %}
+  {% elif o.delivered_at %}
     <p class="muted">Отправлено в личку {{ o.delivered_at | msk }} — ниже ровно отправленный текст.</p>
     <div class="column" style="white-space: pre-wrap">{{ o.draft_text }}</div>
 

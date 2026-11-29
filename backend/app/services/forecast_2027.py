@@ -19,8 +19,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import ClientGender, Order, OrderStatus, ReportType, User
-from app.services import charts, events, orders
+from app.models import ClientGender, Order, OrderStatus, Platform, ReportType, User
+from app.services import charts, events, orders, users
 from astro_core.forecast_2027 import compute_forecast_2027
 
 logger = logging.getLogger(__name__)
@@ -302,3 +302,33 @@ async def _insert(
         data.get("is_gift"),
     )
     return order
+
+
+async def create_admin_order(
+    session: AsyncSession,
+    *,
+    vk_user_id: int,
+    recipient: Recipient,
+    is_gift: bool,
+    gift_from: str | None = None,
+) -> Order:
+    """Создать или обновить заказ 2027 из админки по VK ID клиента.
+
+    Транзакцию не коммитит. Пометка канала пользователя — vip_dm, как у VIP.
+    """
+    user = await users.get_or_create(
+        session,
+        platform=Platform.VK,
+        external_id=str(vk_user_id),
+        source="vip_dm",
+    )
+    # Имя из профиля VK нужно для списка заказов в админке.
+    await users.fill_vk_name(user)
+    return await create_order(
+        session,
+        user=user,
+        recipient=recipient,
+        is_gift=is_gift,
+        ref="admin",
+        gift_from=gift_from,
+    )

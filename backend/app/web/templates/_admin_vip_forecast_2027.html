@@ -1,0 +1,262 @@
+{# Блок работы с черновиком, читаемым редактором, PDF и отправкой прогноза 2027.
+   Включается из admin_vip_order.html при item.is_forecast_2027. #}
+
+{% macro f2027_warnings(warnings) %}
+  {% if warnings %}
+    <ul>
+      {% for w in warnings %}
+        <li>
+          <span class="badge">{{ w.kind }}</span>
+          <b>{{ w.location }}</b>{% if w.quote %} «{{ w.quote }}»{% endif %} — {{ w.message }}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">Проверка жаргона и вёрстки замечаний не нашла.</p>
+  {% endif %}
+{% endmacro %}
+
+{% if o.delivered_at %}
+  <div class="toolbar" style="margin-bottom: 16px">
+    <span class="muted">Отправлено в личку {{ o.delivered_at | msk }}.</span>
+    <a class="btn-link" href="/admin/vip/{{ o.id }}/pdf" target="_blank" rel="noopener">Открыть PDF (10 стр.)</a>
+    {% if f2027_pdf_bytes %}
+      <span class="muted">{{ (f2027_pdf_bytes / 1024) | round(1) }} КБ</span>
+    {% endif %}
+  </div>
+  <div class="column" style="white-space: pre-wrap">{{ f2027_rendered }}</div>
+  <details class="calc">
+    <summary>Сырой JSON</summary>
+    <pre class="post-text json-view">{{ o.draft_text }}</pre>
+  </details>
+
+{% elif not o.draft_text %}
+  <form method="post" action="/admin/vip/{{ o.id }}/draft" class="llm toolbar" onsubmit="{{ llm_submit }}">
+    {{ model_select() }}
+    <button type="submit">Сделать черновик</button>
+    <span class="waiting" hidden>Модель пишет — до двух минут, не закрывайте страницу.</span>
+  </form>
+
+{% elif o.draft_candidate %}
+  {% if f2027_diff and f2027_diff.parsed %}
+    <p class="muted">
+      Изменено разделов: {{ f2027_diff.changed_sections | length }},
+      без изменений: {{ f2027_diff.unchanged_sections }}.
+    </p>
+    {% for sec in f2027_diff.changed_sections %}
+      <section class="f2027-section">
+        <h3>{{ sec.title }}</h3>
+        {% for grp in sec.groups %}
+          <div class="f2027-group">
+            <h4>
+              {{ grp.title }}
+              {% if grp.unchanged_count %}
+                <span class="muted">· без изменений полей: {{ grp.unchanged_count }}</span>
+              {% endif %}
+            </h4>
+            {% for df in grp.fields %}
+              <p class="f2027-diff-label">{{ df.label }}</p>
+              <div class="diff-grid">
+                <div class="diff-box diff-old">
+                  <div class="muted">Сейчас</div>
+                  <div>{{ df.old }}</div>
+                </div>
+                <div class="diff-box diff-new">
+                  <div class="muted">Новый вариант</div>
+                  <div>{{ df.new }}</div>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% endfor %}
+      </section>
+    {% else %}
+      <p class="muted">Отличий по полям не найдено.</p>
+    {% endfor %}
+
+    <details class="calc">
+      <summary>Полное сравнение сырого JSON</summary>
+      <div class="compare">
+        <article class="column">
+          <h3>Сейчас</h3>
+          <pre class="post-text json-view">{{ o.draft_text }}</pre>
+        </article>
+        <article class="column">
+          <h3>Новый вариант</h3>
+          <pre class="post-text json-view">{{ o.draft_candidate }}</pre>
+        </article>
+      </div>
+    </details>
+  {% else %}
+    <div class="compare">
+      <article class="column">
+        <h3>Сейчас</h3>
+        <pre class="post-text json-view">{{ o.draft_text }}</pre>
+      </article>
+      <article class="column">
+        <h3>Новый вариант</h3>
+        <pre class="post-text json-view">{{ o.draft_candidate }}</pre>
+      </article>
+    </div>
+  {% endif %}
+
+  <div class="compare" style="margin-top: 16px">
+    <article class="column">
+      <h3>Проверка: сейчас</h3>
+      {{ f2027_warnings(draft_findings) }}
+    </article>
+    <article class="column">
+      <h3>Проверка: новый вариант</h3>
+      {{ f2027_warnings(candidate_findings) }}
+    </article>
+  </div>
+
+  <div class="toolbar" style="margin-top: 16px">
+    <form method="post" action="/admin/vip/{{ o.id }}/accept">
+      <button type="submit">Принять вариант</button>
+    </form>
+    <form method="post" action="/admin/vip/{{ o.id }}/reject">
+      <button type="submit" class="secondary">Отказаться</button>
+    </form>
+  </div>
+
+{% else %}
+  <div class="card toolbar" style="margin-bottom: 16px">
+    {% if f2027_pdf_bytes %}
+      <a class="btn-link" href="/admin/vip/{{ o.id }}/pdf" target="_blank" rel="noopener">Открыть PDF (10 стр.)</a>
+      <span class="muted">Готов · {{ (f2027_pdf_bytes / 1024) | round(1) }} КБ</span>
+    {% else %}
+      <span class="muted">PDF ещё не собран</span>
+    {% endif %}
+    <form method="post" action="/admin/vip/{{ o.id }}/build_pdf" style="margin-left: auto">
+      <button type="submit" class="secondary">{{ "Пересобрать PDF" if f2027_pdf_bytes else "Собрать PDF" }}</button>
+    </form>
+  </div>
+
+  <h3>Проверка жаргона и вёрстки</h3>
+  <p class="muted">По сохранённому черновику — после правки нажмите «Сохранить и пересобрать PDF».</p>
+  {{ f2027_warnings(draft_findings) }}
+
+  {% if f2027_schema_error %}
+    <p class="error" role="alert">
+      Черновик не соответствует схеме JSON ({{ f2027_schema_error }}) — исправьте его в разделе «Сырой JSON» ниже.
+    </p>
+  {% elif f2027_sections %}
+    <h3>Редактор по страницам</h3>
+    <form method="post" action="/admin/vip/{{ o.id }}/save" id="f2027-sections-form">
+      <input type="hidden" name="mode" value="sections">
+      <div class="toolbar" style="margin-bottom: 12px">
+        <button type="submit">Сохранить и пересобрать PDF</button>
+      </div>
+
+      {% for sec in f2027_sections %}
+        <details class="f2027-section" open>
+          <summary>{{ sec.title }}</summary>
+          {% for grp in sec.groups %}
+            <fieldset class="f2027-group">
+              <legend>{{ grp.title }}</legend>
+              {% for fld in grp.fields %}
+                <div class="f2027-field">
+                  {% if fld.kind == "checkbox" %}
+                    <label class="checkbox">
+                      <input type="checkbox" name="{{ fld.name }}" value="on"{% if fld.value %} checked{% endif %}>
+                      {{ fld.label }}
+                    </label>
+                  {% elif fld.kind == "tone" %}
+                    <label>
+                      {{ fld.label }}
+                      <select name="{{ fld.name }}">
+                        <option value="gold"{% if fld.value == "gold" %} selected{% endif %}>gold (поддержка)</option>
+                        <option value="terra"{% if fld.value == "terra" %} selected{% endif %}>terra (напряжение)</option>
+                      </select>
+                    </label>
+                  {% elif fld.kind == "month" %}
+                    <label>
+                      {{ fld.label }}
+                      <input type="number" name="{{ fld.name }}" min="1" max="12" value="{{ fld.value }}" required>
+                    </label>
+                  {% else %}
+                    {% set cur_len = fld.value | length %}
+                    <div class="f2027-field-head">
+                      <label for="{{ fld.name }}">{{ fld.label }}</label>
+                      <span class="muted">
+                        {% if fld.hint %}{{ fld.hint }} · {% endif %}
+                        <span class="char-count{% if fld.max_len and cur_len > fld.max_len %} over{% endif %}"
+                              data-for="{{ fld.name }}"
+                              data-max="{{ fld.max_len or '' }}">{{ cur_len }}{% if fld.max_len %}/{{ fld.max_len }}{% endif %}</span>
+                      </span>
+                    </div>
+                    {% if fld.kind == "textarea" %}
+                      <textarea id="{{ fld.name }}" name="{{ fld.name }}" rows="{{ fld.rows }}"
+                                class="post-text" data-counted="{{ fld.name }}">{{ fld.value }}</textarea>
+                    {% else %}
+                      <input id="{{ fld.name }}" type="text" name="{{ fld.name }}"
+                             value="{{ fld.value }}" data-counted="{{ fld.name }}">
+                    {% endif %}
+                  {% endif %}
+                </div>
+              {% endfor %}
+            </fieldset>
+          {% endfor %}
+        </details>
+      {% endfor %}
+
+      <div class="toolbar" style="margin-top: 12px">
+        <button type="submit">Сохранить и пересобрать PDF</button>
+      </div>
+    </form>
+  {% endif %}
+
+  <details class="calc"{% if f2027_raw_open %} open{% endif %}>
+    <summary>Сырой JSON (для копипасты и ручной правки)</summary>
+    <form method="post" action="/admin/vip/{{ o.id }}/save" style="margin-top: 12px">
+      <input type="hidden" name="mode" value="raw_json">
+      <textarea name="text" rows="24" class="post-text json-input">{{ f2027_raw_json }}</textarea>
+      <div class="toolbar" style="margin-top: 12px">
+        <button type="submit" class="secondary">Сохранить сырой JSON и пересобрать PDF</button>
+      </div>
+    </form>
+  </details>
+
+  <h3>Попросить модель</h3>
+  <form method="post" action="/admin/vip/{{ o.id }}/edit" class="llm" onsubmit="{{ llm_submit }}">
+    <textarea name="text" rows="3" style="width: 100%" required
+              placeholder="Например: сделай июнь теплее по тону, убери упоминание планеты в блоке про деньги">{{ edit_request }}</textarea>
+    <div class="toolbar">
+      {{ model_select() }}
+      <button type="submit">Попросить</button>
+      <span class="waiting" hidden>Модель пишет — до двух минут, не закрывайте страницу.</span>
+    </div>
+  </form>
+
+  <form method="post" action="/admin/vip/{{ o.id }}/draft" class="llm toolbar" onsubmit="{{ llm_submit }}">
+    {{ model_select() }}
+    <button type="submit" class="secondary">Новый черновик с нуля</button>
+    <span class="waiting" hidden>Модель пишет — до двух минут, не закрывайте страницу.</span>
+  </form>
+
+  {% if o.is_paid %}
+    <h3>Отправка</h3>
+    <form method="post" action="/admin/vip/{{ o.id }}/deliver" class="toolbar"
+          onsubmit="if (!confirm('Отправить PDF-прогноз на 2027 год в личку клиенту?')) return false; this.querySelector('button').disabled = true">
+      <button type="submit">Готово — отправить PDF в личку</button>
+    </form>
+  {% else %}
+    <p class="muted">Отправить PDF в личку можно будет после оплаты.</p>
+  {% endif %}
+
+  <script>
+    (function () {
+      document.querySelectorAll("[data-counted]").forEach(function (el) {
+        el.addEventListener("input", function () {
+          var badge = document.querySelector('.char-count[data-for="' + el.dataset.counted + '"]');
+          if (!badge) return;
+          var len = el.value.length;
+          var max = badge.dataset.max ? parseInt(badge.dataset.max, 10) : 0;
+          badge.textContent = max ? len + "/" + max : String(len);
+          badge.classList.toggle("over", max > 0 && len > max);
+        });
+      });
+    })();
+  </script>
+{% endif %}

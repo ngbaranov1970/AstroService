@@ -24,6 +24,31 @@
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 
     <form method="post" action="/admin/vip">
+      {# Тип заказа: обычный VIP натальной карты или PDF-прогноз на 2027 год. #}
+      <p class="muted">Продукт</p>
+      <label class="checkbox">
+        <input type="radio" name="order_type" value="vip_natal"
+               {% if form.order_type != "forecast_2027" %}checked{% endif %}>
+        VIP-разбор натальной карты
+      </label>
+      <label class="checkbox">
+        <input type="radio" name="order_type" value="forecast_2027"
+               {% if form.order_type == "forecast_2027" %}checked{% endif %}>
+        Личный прогноз на 2027 год (PDF, 10 стр.)
+      </label>
+
+      <div id="f2027-options" {% if form.order_type != "forecast_2027" %}hidden{% endif %}>
+        <label class="checkbox">
+          <input type="checkbox" name="is_gift" {% if form.is_gift %}checked{% endif %}>
+          В подарок (карта покупателю не создаётся)
+        </label>
+        <label>
+          Подпись дарителя на обложке
+          <input type="text" name="gift_from" value="{{ form.gift_from }}" maxlength="80"
+                 placeholder="Например: От Ани с теплом">
+        </label>
+      </div>
+
       <label>
         Человек в VK
         <input type="text" name="vk" value="{{ form.vk }}" required
@@ -31,7 +56,7 @@
         <small>Из диалога сообщества: заказ и ссылка на оплату — на этого человека.</small>
       </label>
       <label>
-        Имя для разбора
+        Имя для разбора или обложки 2027
         <input type="text" name="person_name" value="{{ form.person_name }}" maxlength="64">
       </label>
       {# Пол — для рода в тексте разбора («ты родилась»). #}
@@ -101,7 +126,11 @@
               </td>
               <td>
                 {% if it.is_pair %}<span class="badge">пара</span>{% endif %}
-                {% if it.chart %}
+                {% if it.is_forecast_2027 %}
+                  <span class="badge">2027</span>
+                  {% if it.is_gift %}<span class="badge">подарок</span>{% endif %}
+                  {{ recipient_summary(it) }}
+                {% elif it.chart %}
                   {{ it.chart.person_name or "Без имени" }} · {{ it.chart.birth_local.strftime("%d.%m.%Y") }}
                 {% else %}<span class="muted">карта удалена</span>{% endif %}
               </td>
@@ -122,6 +151,18 @@
   {% else %}
     <p class="muted">Заказов пока нет.</p>
   {% endif %}
+
+  <script>
+    (function () {
+      var box = document.getElementById("f2027-options");
+      if (!box) return;
+      document.querySelectorAll('input[name="order_type"]').forEach(function (radio) {
+        radio.addEventListener("change", function () {
+          box.hidden = radio.value !== "forecast_2027" || !radio.checked;
+        });
+      });
+    })();
+  </script>
 {% endblock %}
 
 {% block footer %}

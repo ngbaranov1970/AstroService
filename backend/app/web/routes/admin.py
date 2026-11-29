@@ -14,6 +14,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -28,16 +29,30 @@ from fastapi import (
 from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import FormData
 from starlette.responses import Response
 
 from app import generation
 from app.db import get_session
+from app.llm.prompts import forecast_2027 as forecast_2027_prompt
 from app.llm.prompts import vip_natal
 from app.models import ClientGender, Platform
 from app.schemas.charts import ChartIn
 from app.services import admin as admin_service
-from app.services import broadcast, card, content, events, orders, reports, vip, vip_draft
+from app.services import (
+    broadcast,
+    card,
+    content,
+    events,
+    forecast_2027_draft,
+    forecast_2027_editor,
+    orders,
+    reports,
+    vip,
+    vip_draft,
+)
 from app.services import charts as charts_service
+from app.services import forecast_2027 as forecast_2027_service
 from app.services import users as users_service
 from app.vk import api as vk_api
 from app.web.deps import require_admin
@@ -253,12 +268,15 @@ async def toggle_tester(
 class _VipForm:
     """Поля формы VIP-заказа строками — как пришли, чтобы вернуть их в форму."""
 
+    order_type: str = "vip_natal"
     vk: str = ""
     person_name: str = ""
     gender: str = ""
     birth_date: str = ""
     birth_time: str = ""
     city: str = ""
+    is_gift: bool = False
+    gift_from: str = ""
 
 
 @router.get("/vip")
@@ -271,28 +289,38 @@ async def vip_orders(request: Request, session: SessionDep) -> Response:
 async def vip_create(
     request: Request,
     session: SessionDep,
+    order_type: Annotated[str, Form()] = "vip_natal",
     vk: Annotated[str, Form()] = "",
     person_name: Annotated[str, Form()] = "",
     gender: Annotated[str, Form()] = "",
     birth_date: Annotated[str, Form()] = "",
     birth_time: Annotated[str, Form()] = "",
     city: Annotated[str, Form()] = "",
+    is_gift: Annotated[str, Form()] = "",
+    gift_from: Annotated[str, Form()] = "",
     place_query: Annotated[str, Form()] = "",
     place: Annotated[str, Form()] = "",
 ) -> Response:
-    """Завести VIP-заказ. Город подтверждается вторым заходом формы.
+    """Завести VIP-заказ или прогноз на 2027 год. Город подтверждается вторым заходом формы.
 
     Первый заход показывает найденные города: неоднозначное место уточняется
     до оплаты, а не после (docs/sales-policy.md, шаг 4). Номер выбранного
     варианта действует, только пока город в поле тот же, по которому искали.
     """
+    resolved_type = order_type.strip() or "vip_natal"
+    if resolved_type not in ("vip_natal", "forecast_2027"):
+        resolved_type = "vip_natal"
+
     form = _VipForm(
+        order_type=resolved_type,
         vk=vk.strip(),
         person_name=person_name.strip(),
         gender=gender,
         birth_date=birth_date,
         birth_time=birth_time,
         city=city.strip(),
+        is_gift=is_gift == "on",
+        gift_from=gift_from.strip(),
     )
 
     vk_user_id = await admin_service.resolve_vk_user_id(form.vk)
@@ -331,24 +359,57 @@ async def vip_create(
         problems = "; ".join(str(err["msg"]).removeprefix("Value error, ") for err in e.errors())
         return await _vip_response(request, session, form, error=problems, places=places)
 
+    if form.order_type == "forecast_2027" and not payload.person_name:
+        return await _vip_response(
+            request,
+            session,
+            form,
+            error="Укажите имя для обложки прогноза на 2027 год",
+            places=places,
+        )
+
     if chosen is None:
         return await _vip_response(request, session, form, places=places)
 
-    try:
-        order = await vip.create_order(
-            session,
-            vk_user_id=vk_user_id,
-            # Полночь — заглушка: при неизвестном времени create_chart ставит полдень.
-            birth_local=datetime.combine(payload.birth_date, payload.birth_time or time.min),
-            time_known=payload.birth_time is not None,
-            # Зона по координатам, как в приложении: иначе его карта того же
-            # человека получила бы другой input_hash и задвоилась.
-            place=charts_service.place_from_coords(chosen.lat, chosen.lon, chosen.label),
-            client_gender=client_gender,
-            person_name=payload.person_name,
-        )
-    except orders.NotForSaleError:
-        return await _vip_response(request, session, form, error="VIP-разбора нет в прайсе (orders.PRICES)")
+    resolved_place = charts_service.place_from_coords(chosen.lat, chosen.lon, chosen.label)
+    if form.order_type == "forecast_2027":
+        try:
+            order = await forecast_2027_service.create_admin_order(
+                session,
+                vk_user_id=vk_user_id,
+                recipient=forecast_2027_service.Recipient(
+                    name=payload.person_name or form.person_name,
+                    gender=client_gender,
+                    birth_date=payload.birth_date,
+                    birth_time=payload.birth_time,
+                    place=resolved_place,
+                ),
+                is_gift=form.is_gift,
+                gift_from=form.gift_from or None,
+            )
+        except orders.NotForSaleError:
+            return await _vip_response(
+                request,
+                session,
+                form,
+                error="Прогноза на 2027 год нет в прайсе (orders.PRICES)",
+            )
+    else:
+        try:
+            order = await vip.create_order(
+                session,
+                vk_user_id=vk_user_id,
+                # Полночь — заглушка: при неизвестном времени create_chart ставит полдень.
+                birth_local=datetime.combine(payload.birth_date, payload.birth_time or time.min),
+                time_known=payload.birth_time is not None,
+                # Зона по координатам, как в приложении: иначе его карта того же
+                # человека получила бы другой input_hash и задвоилась.
+                place=resolved_place,
+                client_gender=client_gender,
+                person_name=payload.person_name,
+            )
+        except orders.NotForSaleError:
+            return await _vip_response(request, session, form, error="VIP-разбора нет в прайсе (orders.PRICES)")
     await session.commit()
     return RedirectResponse(f"/admin/vip/{order.id}", status.HTTP_303_SEE_OTHER)
 
@@ -359,7 +420,32 @@ async def vip_order(request: Request, session: SessionDep, order_id: int) -> Res
     item = await vip.get_order(session, order_id)
     if item is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Такого VIP-заказа нет")
-    return _vip_order_response(request, item)
+    return await _vip_order_response(request, session, item)
+
+
+@router.get("/vip/{order_id}/pdf")
+async def vip_order_pdf(session: SessionDep, order_id: int) -> Response:
+    """Открыть или скачать 10-страничный PDF прогноза на 2027 год."""
+    try:
+        built = await forecast_2027_draft.get_or_build_pdf(session, order_id)
+    except vip_draft.VipDraftError as exc:
+        await session.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    if built is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "PDF прогноза не найден")
+    pdf_bytes, filename, rebuilt = built
+    if rebuilt:
+        await session.commit()
+    # ASCII-имя + RFC 5987 filename*: иначе Starlette падает на кириллице в заголовке.
+    disposition = (
+        f'inline; filename="forecast_2027_{order_id}.pdf"; '
+        f"filename*=UTF-8''{quote(filename)}"
+    )
+    return Response(
+        pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": disposition},
+    )
 
 
 # Кнопки карточки VIP-заказа. Поле формы `text` у edit — просьба к модели,
@@ -372,6 +458,36 @@ _VIP_ACTIONS = {
     "save": lambda s, oid, text, model: vip_draft.save_draft(s, oid, text),
     "deliver": lambda s, oid, text, model: vip_draft.deliver(s, oid),
 }
+_ALL_VIP_ACTIONS = frozenset(_VIP_ACTIONS) | {"build_pdf"}
+
+
+async def _run_f2027_action(
+    session: AsyncSession,
+    order_id: int,
+    action: str,
+    *,
+    text: str,
+    model: str,
+    mode: str,
+    form_data: FormData,
+) -> None:
+    if action == "draft":
+        await forecast_2027_draft.make_draft(session, order_id, model)
+    elif action == "edit":
+        await forecast_2027_draft.request_edit(session, order_id, text, model)
+    elif action == "accept":
+        await forecast_2027_draft.accept_candidate(session, order_id)
+    elif action == "reject":
+        await forecast_2027_draft.reject_candidate(session, order_id)
+    elif action == "save":
+        if mode == "sections":
+            await forecast_2027_draft.save_draft_sections(session, order_id, form_data)
+        else:
+            await forecast_2027_draft.save_draft(session, order_id, text)
+    elif action == "build_pdf":
+        await forecast_2027_draft.build_pdf(session, order_id)
+    elif action == "deliver":
+        await forecast_2027_draft.deliver(session, order_id)
 
 
 @router.post("/vip/{order_id}/{action}")
@@ -380,65 +496,135 @@ async def vip_order_action(
     session: SessionDep,
     order_id: int,
     action: str,
-    text: Annotated[str, Form()] = "",
-    model: Annotated[str, Form()] = "",
 ) -> Response:
-    """Действие с текстом VIP-разбора. Успех — редирект на карточку, ошибка — карточка с ней.
+    """Действие с текстом VIP-разбора или прогноза 2027. Успех — редирект, ошибка — карточка.
 
     draft и edit ждут ответа модели до двух минут прямо в запросе:
     заказов единицы, ждёт один владелец.
     """
-    handler = _VIP_ACTIONS.get(action)
-    if handler is None:
+    if action not in _ALL_VIP_ACTIONS:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Нет такого действия")
+
+    item = await vip.get_order(session, order_id)
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Такого VIP-заказа нет")
+    if not item.is_forecast_2027 and action not in _VIP_ACTIONS:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Нет такого действия")
+
+    form_data = await request.form()
+    text = str(form_data.get("text", ""))
+    model = str(form_data.get("model", ""))
+    mode = str(form_data.get("mode", ""))
+
     try:
-        await handler(session, order_id, text, model)
+        if item.is_forecast_2027:
+            await _run_f2027_action(
+                session,
+                order_id,
+                action,
+                text=text,
+                model=model,
+                mode=mode,
+                form_data=form_data,
+            )
+        else:
+            await _VIP_ACTIONS[action](session, order_id, text, model)
     except vip_draft.VipDraftError as e:
         await session.rollback()
         item = await vip.get_order(session, order_id)
         if item is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Такого VIP-заказа нет") from e
-        return _vip_order_response(
-            request, item, error=str(e), edit_request=text if action == "edit" else "", model=model
+        raw_override = text if (item.is_forecast_2027 and action == "save" and mode == "raw_json") else None
+        return await _vip_order_response(
+            request,
+            session,
+            item,
+            error=str(e),
+            edit_request=text if action == "edit" else "",
+            model=model,
+            raw_json_override=raw_override,
         )
     await session.commit()
     # 303 и GET: F5 на карточке не повторит POST и второй платный вызов модели.
     return RedirectResponse(f"/admin/vip/{order_id}", status.HTTP_303_SEE_OTHER)
 
 
-def _vip_order_response(
+async def _vip_order_response(
     request: Request,
+    session: AsyncSession,
     item: vip.VipOrder,
     *,
     error: str | None = None,
     edit_request: str = "",
     model: str = "",
+    raw_json_override: str | None = None,
 ) -> Response:
     """Карточка VIP-заказа с находками проверки фактов по черновику и варианту."""
     order = item.order
-    return templates.TemplateResponse(
-        request,
-        "admin_vip_order.html",
-        {
-            "item": item,
-            "pay_url": vip.payment_url(order),
-            # Цена и название — по типу заказа: у пары свои.
-            "price": orders.price_rub(order.report_type),
-            "title": orders.title(order.report_type),
-            "partner": vip_draft.partner_line(item) if item.is_pair else None,
-            "teaser": vip_draft.teaser_text(item) if item.is_pair else None,
-            "delivery_hours": int(vip.DELIVERY_TIME.total_seconds() // 3600),
-            "error": error,
-            "edit_request": edit_request,
-            "models": vip_natal.MODELS,
-            # После сбоя выбор не сбрасываем: повтор чаще всего на той же модели.
-            "model": model if model in vip_natal.MODELS else vip_natal.MODEL,
-            "draft_findings": vip_draft.check_draft(item),
-            "candidate_findings": (
-                vip_draft.check_draft(item, order.draft_candidate) if order.draft_candidate else []
-            ),
-        },
-    )
+    context: dict[str, object] = {
+        "item": item,
+        "pay_url": vip.payment_url(order),
+        # Цена и название — по типу заказа: у пары и 2027 свои.
+        "price": orders.price_rub(order.report_type),
+        "title": orders.title(order.report_type),
+        "partner": vip_draft.partner_line(item) if item.is_pair else None,
+        "teaser": vip_draft.teaser_text(item) if item.is_pair else None,
+        "delivery_hours": int(vip.DELIVERY_TIME.total_seconds() // 3600),
+        "error": error,
+        "edit_request": edit_request,
+    }
+    if item.is_forecast_2027:
+        models = forecast_2027_draft.models()
+        f2027_sections: list[forecast_2027_editor.EditorSection] = []
+        f2027_schema_error: str | None = None
+        f2027_diff: forecast_2027_editor.CandidateDiff | None = None
+        if order.draft_text and not order.delivered_at and not order.draft_candidate:
+            f2027_sections, f2027_schema_error = forecast_2027_editor.build_editor_sections(
+                order.draft_text
+            )
+        if order.draft_text and order.draft_candidate:
+            f2027_diff = forecast_2027_editor.build_candidate_diff(
+                order.draft_text, order.draft_candidate
+            )
+        context.update(
+            {
+                "models": models,
+                # После сбоя выбор не сбрасываем: повтор чаще всего на той же модели.
+                "model": model if model in models else forecast_2027_draft.default_model(),
+                "draft_findings": forecast_2027_draft.check_draft(item),
+                "candidate_findings": (
+                    forecast_2027_draft.check_draft(item, order.draft_candidate)
+                    if order.draft_candidate
+                    else []
+                ),
+                "f2027_recipient": forecast_2027_draft.recipient_info(item),
+                "f2027_pdf_bytes": await forecast_2027_draft.pdf_size_bytes(session, item),
+                "f2027_sections": f2027_sections,
+                "f2027_schema_error": f2027_schema_error,
+                "f2027_diff": f2027_diff,
+                "f2027_rendered": (
+                    forecast_2027_prompt.render(order.draft_text) if order.draft_text else ""
+                ),
+                "f2027_raw_json": (
+                    raw_json_override if raw_json_override is not None else (order.draft_text or "")
+                ),
+                "f2027_raw_open": raw_json_override is not None or bool(f2027_schema_error),
+            }
+        )
+    else:
+        context.update(
+            {
+                "models": vip_natal.MODELS,
+                "model": model if model in vip_natal.MODELS else vip_natal.MODEL,
+                "draft_findings": vip_draft.check_draft(item),
+                "candidate_findings": (
+                    vip_draft.check_draft(item, order.draft_candidate)
+                    if order.draft_candidate
+                    else []
+                ),
+            }
+        )
+    return templates.TemplateResponse(request, "admin_vip_order.html", context)
 
 
 async def _vip_response(
@@ -458,6 +644,7 @@ async def _vip_response(
             "form": form,
             "error": error,
             "places": places or [],
+            "recipient_summary": forecast_2027_draft.recipient_summary,
             # Для пометки «просрочен» у заказов в работе.
             "now": datetime.now(UTC),
         },

@@ -665,3 +665,107 @@ body.admin .site-footer { max-width: 1200px; }
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* --- Редактор прогноза на 2027 год ------------------------------------ */
+
+.btn-link {
+  display: inline-block;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.f2027-section {
+  margin: 14px 0;
+  padding: 14px 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.f2027-section > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.f2027-section h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.f2027-group {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.f2027-group legend,
+.f2027-group h4 {
+  margin: 0 0 8px;
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.f2027-field {
+  margin-bottom: 10px;
+}
+
+.f2027-field:last-child {
+  margin-bottom: 0;
+}
+
+.f2027-field-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+
+.char-count.over {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.f2027-diff-label {
+  margin: 10px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.diff-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 760px) {
+  .diff-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.diff-box {
+  padding: 10px 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+
+.json-input,
+.json-view {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
