@@ -79,10 +79,10 @@ FROM python:3.13-slim-bookworm
 # librsvg2-bin, ghostscript и fontconfig нужны для рендера PDF-прогноза 2027.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-    tzdata \
-    librsvg2-bin \
-    ghostscript \
-    fontconfig \
+        tzdata \
+        librsvg2-bin \
+        ghostscript \
+        fontconfig \
     && rm -rf /var/lib/apt/lists/*
 
 # Логи в docker logs сразу, без буферизации stdout.
@@ -124,5 +124,5 @@ EXPOSE 8000
 # его. --forwarded-allow-ips=* безопасен ровно потому, что порт 8000 наружу не
 # опубликован: достучаться до него можно только из сети compose.
 CMD ["uvicorn", "app.main:app", \
-    "--host", "0.0.0.0", "--port", "8000", \
-    "--proxy-headers", "--forwarded-allow-ips", "*"]
+     "--host", "0.0.0.0", "--port", "8000", \
+     "--proxy-headers", "--forwarded-allow-ips", "*"]
