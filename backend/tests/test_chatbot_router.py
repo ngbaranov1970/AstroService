@@ -161,8 +161,8 @@ async def test_unknown_text_in_idle_shows_menu(
     assert dialog.state == states.IDLE
     assert len(replies) == 1
     assert replies[0].text == texts.MENU_TEXT
-    # Три ряда по две кнопки и две строки «… с астрологом».
-    assert len(replies[0].buttons) == 5
+    # Три ряда по две кнопки, «Прогноз на 2027» и две строки «… с астрологом».
+    assert len(replies[0].buttons) == 6
 
 
 async def test_menu_text_resets_state(

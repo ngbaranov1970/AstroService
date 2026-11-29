@@ -143,7 +143,7 @@ async def send_message(
 ) -> SendResult:
     """Отправить ответ в один диалог; отказ адресату возвращается в результате.
 
-    attachment — строка вложения из upload_message_photo («photo-1_2»).
+    attachment — строка вложений через запятую («photo-1_2,doc-1_3»).
     """
     results = await _send_chunk([peer_id], text, random_id, keyboard, attachment)
     if len(results) != 1:
@@ -262,6 +262,67 @@ async def upload_message_photo(peer_id: int, image: bytes) -> str:
     if photo.get("access_key"):
         attachment += f"_{photo['access_key']}"
     return attachment
+
+
+async def upload_message_doc(
+    peer_id: int,
+    content: bytes,
+    *,
+    filename: str,
+    mime_type: str = "application/pdf",
+) -> str:
+    """Загрузить документ для сообщения в этот диалог; вернуть строку вложения.
+
+    Три вызова: docs.getMessagesUploadServer → POST файла → docs.save.
+    Ключу сообщества нужно право «документы»; без него VK отвечает ошибкой 15 (VkError).
+    """
+    server = await _request(
+        "docs.getMessagesUploadServer", {"peer_id": peer_id, "type": "doc"}
+    )
+    upload_url = server.get("upload_url") if isinstance(server, dict) else None
+    if not upload_url:
+        raise VkError("VK docs.getMessagesUploadServer: нет upload_url")
+
+    # Отдельный клиент: адрес загрузки — чужой хост, ключ сообщества ему не шлём.
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            resp = await client.post(
+                upload_url, files={"file": (filename, content, mime_type)}
+            )
+        uploaded = resp.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise VkError(f"VK: загрузка документа не удалась: {e}") from e
+    file_field = uploaded.get("file") if isinstance(uploaded, dict) else None
+    if not file_field:
+        raise VkError("VK: сервер загрузки не принял документ")
+
+    saved = await _request("docs.save", {"file": file_field, "title": filename})
+    doc = _extract_saved_doc(saved)
+    if doc is None:
+        raise VkError("VK docs.save: пустой ответ")
+    attachment = f"doc{doc['owner_id']}_{doc['id']}"
+    if doc.get("access_key"):
+        attachment += f"_{doc['access_key']}"
+    return attachment
+
+
+def _extract_saved_doc(saved: Any) -> dict[str, Any] | None:
+    """Достать объект документа из ответа docs.save (dict в 5.199 или list)."""
+    if isinstance(saved, dict):
+        inner = saved.get("doc")
+        if isinstance(inner, dict) and "owner_id" in inner and "id" in inner:
+            return inner
+        if "owner_id" in saved and "id" in saved:
+            return saved
+    if (
+        isinstance(saved, list)
+        and saved
+        and isinstance(saved[0], dict)
+        and "owner_id" in saved[0]
+        and "id" in saved[0]
+    ):
+        return saved[0]
+    return None
 
 
 async def delete_message(peer_id: int, conversation_message_id: int) -> bool:

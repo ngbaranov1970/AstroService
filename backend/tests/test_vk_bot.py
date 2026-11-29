@@ -11,7 +11,7 @@ from fastapi import BackgroundTasks
 from pydantic import SecretStr
 from starlette.requests import Request
 
-from app.chatbot.types import AppButton, Button, Job, LinkButton, Reply
+from app.chatbot.types import AppButton, Button, Document, Job, LinkButton, Reply
 from app.config import Settings
 from app.models import Platform, User
 from app.services import users
@@ -448,3 +448,77 @@ async def test_callback_ignores_bot_own_reply(callback_setup, session):
     assert background.tasks == []
     callback.storage.seen.assert_not_awaited()
     callback.users.get_or_create.assert_not_awaited()
+
+
+async def test_reply_multiple_images_and_document_attachments(monkeypatch):
+    photo = AsyncMock(side_effect=["photo-1_10", "photo-1_11"])
+    doc = AsyncMock(return_value="doc-1_20_key")
+    send = AsyncMock(return_value=api.SendResult(user_id=100, message_id=42))
+    monkeypatch.setattr(bot.api, "upload_message_photo", photo)
+    monkeypatch.setattr(bot.api, "upload_message_doc", doc)
+    monkeypatch.setattr(bot.api, "send_message", send)
+
+    reply = Reply(
+        "Витрина 2027",
+        images=[b"png1", b"png2"],
+        document=Document(filename="sample.pdf", content=b"%PDF-1.4"),
+    )
+    assert await bot._send_replies(100, "k", [reply], 0, 7) == 1
+    assert photo.await_count == 2
+    doc.assert_awaited_once_with(
+        100, b"%PDF-1.4", filename="sample.pdf", mime_type="application/pdf"
+    )
+    assert send.await_args.kwargs["attachment"] == "photo-1_10,photo-1_11,doc-1_20_key"
+
+
+async def test_reply_without_doc_right_falls_back_to_text(monkeypatch):
+    photo = AsyncMock(side_effect=api.VkError("VK photos: ошибка 15"))
+    doc = AsyncMock(side_effect=api.VkError("VK docs: ошибка 15"))
+    send = AsyncMock(return_value=api.SendResult(user_id=100, message_id=42))
+    monkeypatch.setattr(bot.api, "upload_message_photo", photo)
+    monkeypatch.setattr(bot.api, "upload_message_doc", doc)
+    monkeypatch.setattr(bot.api, "send_message", send)
+
+    reply = Reply(
+        "Витрина 2027",
+        images=[b"png1"],
+        document=Document(filename="sample.pdf", content=b"%PDF-1.4"),
+    )
+    assert await bot._send_replies(100, "k", [reply], 0, 7) == 1
+    assert "attachment" not in send.await_args.kwargs
+
+
+async def test_upload_message_doc_parses_v5_dict_response(monkeypatch):
+    calls: list[tuple[str, dict]] = []
+
+    async def fake_request(method: str, data: dict):
+        calls.append((method, data))
+        if method == "docs.getMessagesUploadServer":
+            return {"upload_url": "https://upload.vk.ru/doc"}
+        if method == "docs.save":
+            return {"type": "doc", "doc": {"owner_id": -55, "id": 999, "access_key": "abc"}}
+        raise AssertionError(method)
+
+    class FakeResp:
+        def json(self):
+            return {"file": "uploaded_token"}
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, files):
+            assert url == "https://upload.vk.ru/doc"
+            assert files["file"][0] == "demo.pdf"
+            return FakeResp()
+
+    monkeypatch.setattr(api, "_request", fake_request)
+    monkeypatch.setattr(api.httpx, "AsyncClient", lambda **kw: FakeClient())
+
+    attachment = await api.upload_message_doc(100, b"%PDF", filename="demo.pdf")
+    assert attachment == "doc-55_999_abc"
+    assert calls[0] == ("docs.getMessagesUploadServer", {"peer_id": 100, "type": "doc"})
+    assert calls[1] == ("docs.save", {"file": "uploaded_token", "title": "demo.pdf"})

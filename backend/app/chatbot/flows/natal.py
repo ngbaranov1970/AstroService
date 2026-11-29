@@ -28,6 +28,7 @@ JOB_REPORT = "natal_report"
 PURPOSE_FREE = "free"
 PURPOSE_VIP = "vip"
 PURPOSE_PAIR = "pair"
+PURPOSE_F2027 = "f2027"
 
 # Разметка markdown в тексте разбора: решётки заголовков и звёздочки жирного.
 # Личка VK её не рисует — «## Заголовок» дошёл бы до человека с решётками.
@@ -211,6 +212,10 @@ async def _next_step(
         from app.chatbot.flows import pair
 
         return await pair.after_self_data(session, user, dialog, data)
+    if data.get("purpose") == PURPOSE_F2027:
+        from app.chatbot.flows import forecast_2027
+
+        return await forecast_2027.after_birth_data(session, user, dialog, data)
     return await _launch(session, dialog, data)
 
 

@@ -59,6 +59,8 @@ def menu_reply(user: User) -> Reply:
                 Button(texts.BTN_MY_SIGN, {"cmd": "sign"}),
                 Button(sub_label, {"cmd": sub_cmd}),
             ],
+            # cmd "f2027" обрабатывает flows/forecast_2027.py — витрина с образцом PDF.
+            [Button(texts.BTN_FORECAST_2027, {"cmd": "f2027"}, color="positive")],
             # cmd "vip" обрабатывает flows/vip.py — та же витрина, что под разбором карты.
             [Button(texts.BTN_ASTROLOGER, {"cmd": "vip"}, color="primary")],
             # cmd "pair_astrologer" — flows/pair.py: описание разбора пары и заказ без тизера.

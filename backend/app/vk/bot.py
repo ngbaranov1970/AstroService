@@ -152,19 +152,39 @@ def _split_job(outgoing: Sequence[Outgoing]) -> tuple[list[Reply], Job | None]:
     return replies, None
 
 
-async def _upload_image(peer_id: int, reply: Reply, user_id: int | None) -> str | None:
-    """Вложение для Reply.image; None — картинки нет или VK её не принял.
+async def _upload_attachments(
+    peer_id: int, reply: Reply, user_id: int | None
+) -> str | None:
+    """Вложения для Reply (фото + документ); None — вложений нет или VK их не принял.
 
-    Отказ не роняет ответ: без права «фотографии» у ключа сообщества (ошибка
-    15) тизер уходит одним текстом, код ошибки остаётся в логе.
+    Отказ по любому вложению не роняет ответ: без прав «фотографии»/«документы»
+    у ключа сообщества (ошибка 15) сообщение уходит текстом, ошибка остаётся в логе.
     """
-    if reply.image is None:
-        return None
-    try:
-        return await api.upload_message_photo(peer_id, reply.image)
-    except api.VkError as error:
-        logger.warning("VK-бот: картинка не загрузилась user_id=%s: %s", user_id, str(error)[:120])
-        return None
+    attachments: list[str] = []
+    images: list[bytes] = []
+    if reply.image is not None:
+        images.append(reply.image)
+    images.extend(reply.images)
+    for image in images:
+        try:
+            attachments.append(await api.upload_message_photo(peer_id, image))
+        except api.VkError as error:
+            logger.warning(
+                "VK-бот: картинка не загрузилась user_id=%s: %s", user_id, str(error)[:120]
+            )
+    if reply.document is not None:
+        doc = reply.document
+        try:
+            attachments.append(
+                await api.upload_message_doc(
+                    peer_id, doc.content, filename=doc.filename, mime_type=doc.mime_type
+                )
+            )
+        except api.VkError as error:
+            logger.warning(
+                "VK-бот: документ не загрузился user_id=%s: %s", user_id, str(error)[:120]
+            )
+    return ",".join(attachments) if attachments else None
 
 
 async def _send_replies(
@@ -178,9 +198,11 @@ async def _send_replies(
     for reply in replies:
         keyboard = keyboard_json(reply)
         parts = split_text(strip_markdown(reply.text))
-        attachment = await _upload_image(peer_id, reply, user_id)
+        attachment = await _upload_attachments(peer_id, reply, user_id)
+        if not parts and (attachment or keyboard):
+            parts = [""]
         for index, part in enumerate(parts):
-            # Картинка едет с первой частью, клавиатура — с последней.
+            # Вложения едут с первой частью, клавиатура — с последней.
             extra = {"attachment": attachment} if attachment and index == 0 else {}
             result = await api.send_message(
                 peer_id,

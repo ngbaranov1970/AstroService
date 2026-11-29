@@ -212,9 +212,16 @@ BOT_MONTH_SHOWN = "bot_month_shown"
 # В props post_id и code.
 BOT_COMMENT_TO_DM = "bot_comment_to_dm"
 
-# КАРТА/ПАРА в комментарии, писать нельзя — владельцу ушло уведомление.
+# КАРТА/ПАРА/2027 в комментарии, писать нельзя — владельцу ушло уведомление.
 # В props post_id и code; по паре user_id + post_id второе не шлём.
 BOT_COMMENT_NO_DM = "bot_comment_no_dm"
+
+# --- Прогноз на 2027 год (docs/forecast-2027-plan.md) ----------------------
+# Четыре ступени воронки; в props ref и is_gift / order_id (без ПДн).
+F2027_SHOWN = "f2027_shown"
+F2027_ORDER_CREATED = "f2027_order_created"
+F2027_PAID = "f2027_paid"
+F2027_DELIVERED = "f2027_delivered"
 
 
 async def log(

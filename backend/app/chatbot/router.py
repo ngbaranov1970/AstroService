@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chatbot import states, storage
-from app.chatbot.flows import gate, menu, natal, pair, vip
+from app.chatbot.flows import forecast_2027, gate, menu, natal, pair, vip
 from app.chatbot.types import Incoming, Job, MemberCheck, Outgoing
 from app.models import BotDialog, User
 
@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 _CODE_KARTA = "карта"
 _CODE_PARA = "пара"
+_CODE_2027 = "2027"
 _RESET_TEXTS = frozenset({"меню", "начать", "старт", "start"})
 # Слова владельца в исходящем сообщении сообщества: «стоп» — бот молчит, «старт» — снова отвечает.
 _OWNER_STOP = "стоп"
@@ -67,6 +68,13 @@ async def handle(
         bool(incoming.payload),
     )
 
+    # Переход по vk.me/...?ref=menu_2027 часто приходит вместе с кнопкой «Начать»
+    # (payload={"command": "start"}): перехватываем ДО _is_reset, чтобы не потерять ref.
+    if incoming.ref == forecast_2027.REF_MENU_2027 and "cmd" not in payload:
+        return await forecast_2027.show(
+            session, user, dialog, ref=forecast_2027.REF_MENU_2027
+        )
+
     if _is_reset(normalized, payload):
         await storage.reset(session, dialog)
         return [_greet(dialog, user)]
@@ -78,6 +86,10 @@ async def handle(
     if _paused(dialog):
         return []
 
+    if normalized == _CODE_2027:
+        return await forecast_2027.show(
+            session, user, dialog, ref=incoming.ref or forecast_2027.REF_DM
+        )
     if normalized == _CODE_PARA:
         # ref из vk.me/…?ref= или из комментария (pair_post); иначе слово в личке.
         return await _start_pair(
@@ -98,6 +110,8 @@ async def handle(
         return await vip.handle_text(session, user, dialog, incoming)
     if dialog.state in _PAIR_STATES:
         return await pair.handle_text(session, user, dialog, incoming)
+    if dialog.state in forecast_2027.STATES:
+        return await forecast_2027.handle_text(session, user, dialog, incoming)
 
     # Человек сразу прислал «9,03,1987, время не помню, Егорьевск» без КАРТА.
     if natal.looks_like_birth_data(incoming.text):
@@ -186,7 +200,7 @@ async def _dispatch_cmd(
             first_text=gate.saved_text(dialog), retry=True,
         )
 
-    for flow in (natal, vip, pair, menu):
+    for flow in (natal, vip, pair, forecast_2027, menu):
         handled = await flow.dispatch(session, user, dialog, payload)
         if handled is not None:
             return handled

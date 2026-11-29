@@ -35,7 +35,7 @@ OWNER_TEXT = (
 
 
 def code_word(text: str) -> str | None:
-    """«КАРТА» / «ПАРА» из текста комментария, иначе None.
+    """«КАРТА» / «ПАРА» / «2027» из текста комментария, иначе None.
 
     «КАРТА 9.03.1987 Егорьевск» тоже КАРТА — как в личке.
     """
@@ -44,6 +44,8 @@ def code_word(text: str) -> str | None:
         return "КАРТА"
     if normalized == "пара":
         return "ПАРА"
+    if normalized == "2027":
+        return "2027"
     return None
 
 
@@ -119,10 +121,17 @@ async def process_comment(obj: dict[str, Any]) -> None:
             user_id = user.id
 
             if can_message(user):
-                # ref — откуда ПАРА: по нему воронка отличает пост от слова в личке.
+                # ref — откуда вход: по нему воронка отличает пост от слова в личке.
+                comment_ref = (
+                    "pair_post"
+                    if code == "ПАРА"
+                    else "f2027_post"
+                    if code == "2027"
+                    else None
+                )
                 incoming = Incoming(
                     platform="vk", external_id=str(from_id), text=comment["text"],
-                    ref="pair_post" if code == "ПАРА" else None,
+                    ref=comment_ref,
                 )
                 outgoing = await router.handle(
                     session, user, incoming, is_member=vk_bot.member_check(from_id)

@@ -55,8 +55,17 @@ AnyButton = Button | LinkButton | AppButton
 
 
 @dataclass(frozen=True, slots=True)
+class Document:
+    """Файл-вложение к ответу (например, PDF-образец), без привязки к VK."""
+
+    filename: str
+    content: bytes
+    mime_type: str = "application/pdf"
+
+
+@dataclass(frozen=True, slots=True)
 class Reply:
-    """Один исходящий ответ: текст и опциональная клавиатура рядами кнопок."""
+    """Один исходящий ответ: текст, опциональная клавиатура и вложения."""
 
     text: str
     # Sequence, а не list: list инвариантен, и list[list[Button]] сюда не прошёл бы.
@@ -64,6 +73,9 @@ class Reply:
     inline: bool = False
     # PNG к сообщению (тизер пары). Адаптер грузит его сам; не вышло — шлёт текст.
     image: bytes | None = None
+    # Несколько изображений (превью витрины 2027) и/или документ (PDF-образец).
+    images: Sequence[bytes] = ()
+    document: Document | None = None
 
 
 @dataclass(frozen=True, slots=True)
