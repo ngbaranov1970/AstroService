@@ -463,9 +463,7 @@ def test_overflow_soft_fallback_and_layout_warnings() -> None:
     profile["calendar_green"][0]["desc"] = long_sentence
     profile["calendar_amber"][0]["desc"] = long_sentence
     profile["three_rules"][0]["body"] = long_sentence
-    profile["finale_wish"] = (
-        "«Очень длинное пожелание на финал, которое не должно поместиться в две строки ни при каком кегле.»"
-    )
+    profile["finale_wish"] = "«Очень длинное пожелание на финал, которое не должно поместиться в две строки ни при каком кегле.»"
 
     svgs, warnings = build_all_svgs(profile, _sample_curve())
     assert len(svgs) == TOTAL_PAGES
