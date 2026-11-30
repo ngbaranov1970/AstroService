@@ -21,6 +21,7 @@ from app.services.forecast_2027_pdf import (
     render_pdf,
     resolve_cover_path,
 )
+from app.services.forecast_2027_pdf.cover import SIGN_COVER_SLUGS
 
 GOLDEN_PATH = Path(__file__).parent / "golden" / "forecast_2027" / "kasimov_1970.json"
 SVG_NS = "{http://www.w3.org/2000/svg}"
@@ -376,9 +377,10 @@ def test_build_all_svgs_four_combinations(has_birth_time: bool, gift_from: str |
 
 def test_cover_resolution_long_name_and_xml_escaping() -> None:
     """Проверяет выбор обложки, уменьшение кегля длинного имени и XML-экранирование."""
-    assert resolve_cover_path("Лев").name == "leo.jpg"
-    assert resolve_cover_path("leo").name == "leo.jpg"
-    assert resolve_cover_path("Овен").name == "default.jpg"
+    for sign, slug in SIGN_COVER_SLUGS.items():
+        assert resolve_cover_path(sign).name == f"{slug}.jpg"
+    assert resolve_cover_path("Овен").name == "aries.jpg"
+    assert resolve_cover_path("Змееносец").name == "default.jpg"
     assert resolve_cover_path(None).name == "default.jpg"
 
     profile = _sample_profile()
@@ -461,7 +463,9 @@ def test_overflow_soft_fallback_and_layout_warnings() -> None:
     profile["calendar_green"][0]["desc"] = long_sentence
     profile["calendar_amber"][0]["desc"] = long_sentence
     profile["three_rules"][0]["body"] = long_sentence
-    profile["finale_wish"] = "«Очень длинное пожелание на финал, которое не должно поместиться в две строки ни при каком кегле.»"
+    profile["finale_wish"] = (
+        "«Очень длинное пожелание на финал, которое не должно поместиться в две строки ни при каком кегле.»"
+    )
 
     svgs, warnings = build_all_svgs(profile, _sample_curve())
     assert len(svgs) == TOTAL_PAGES
