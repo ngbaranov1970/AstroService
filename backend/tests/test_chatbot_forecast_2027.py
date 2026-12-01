@@ -385,3 +385,13 @@ def test_recipient_key_distinguishes_different_recipients() -> None:
     a = {"recipient": {"date": "1970-08-04", "time_known": True, "time": "01:00", "place": KASIMOV}}
     b = {"recipient": {"date": "1985-03-15", "time_known": False, "time": None, "place": KASIMOV}}
     assert f2027_service.recipient_key(a) != f2027_service.recipient_key(b)
+
+
+def test_real_demo_assets_present() -> None:
+    """Боевые демо-ассеты витрины 2027 лежат в DEMO_DIR и читаются корректно."""
+    images, doc = forecast_2027._load_demo_assets()
+    assert len(images) == 3
+    assert all(img.startswith(b"\x89PNG\r\n\x1a\n") for img in images)
+    assert doc is not None
+    assert doc.filename == forecast_2027.DEMO_PDF_NAME
+    assert doc.content.startswith(b"%PDF-")
