@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -120,7 +120,12 @@ def _events_of(session: FakeSession, name: str) -> list[Event]:
     return [item for item in session.added if isinstance(item, Event) and item.name == name]
 
 
-async def test_ref_menu_2027_intercepts_before_start_reset(
+@pytest.mark.parametrize(
+    "ref",
+    ["2027", "menu_2027", "ads_2027", "evening_2027", "f2027_post"],
+)
+async def test_ref_2027_intercepts_before_start_reset(
+    ref: str,
     session: FakeSession,
     user: FakeUser,
     dialog: FakeDialog,
@@ -128,19 +133,19 @@ async def test_ref_menu_2027_intercepts_before_start_reset(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # Даже когда VK шлёт «Начать» (command=start), ?ref=menu_2027 открывает витрину 2027.
+    # Даже когда VK шлёт «Начать» (command=start), любой ref с 2027 открывает витрину 2027.
     monkeypatch.setattr(forecast_2027, "DEMO_DIR", tmp_path / "missing")
     replies = await _handle(
         session,
         user,
-        _incoming("Начать", payload={"command": "start"}, ref="menu_2027"),
+        _incoming("Начать", payload={"command": "start"}, ref=ref),
     )
     assert len(replies) == 1
     assert "490 ₽" in replies[0].text
     assert replies[0].images == []
     assert replies[0].document is None
     shown = _events_of(session, events.F2027_SHOWN)
-    assert len(shown) == 1 and shown[0].props == {"ref": "menu_2027"}
+    assert len(shown) == 1 and shown[0].props == {"ref": ref}
 
 
 async def test_code_word_2027_and_demo_assets(
@@ -170,10 +175,96 @@ async def test_code_word_2027_and_demo_assets(
     assert shown[0].props == {"ref": forecast_2027.REF_DM}
 
 
-def test_comments_recognizes_2027_code_word() -> None:
-    assert comments.code_word("2027") == "2027"
-    assert comments.code_word("  2027  ") == "2027"
-    assert comments.code_word("хочу 2027") is None
+@pytest.mark.parametrize(
+    "text",
+    ["Хочу 2027", "Пришлите образец 2027", "Прогноз на 2027 в подарок", "2027г!"],
+)
+async def test_phrases_with_2027_open_showcase_even_after_menu(
+    text: str,
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # Даже если меню недавно показывали (антиспам < 24 ч), фраза про 2027 не молчит.
+    monkeypatch.setattr(forecast_2027, "DEMO_DIR", tmp_path / "missing")
+    dialog.menu_shown_at = datetime.now(UTC)
+    replies = await _handle(session, user, _incoming(text))
+    assert len(replies) == 1
+    assert "490 ₽" in replies[0].text
+    shown = _events_of(session, events.F2027_SHOWN)
+    assert len(shown) == 1 and shown[0].props == {"ref": forecast_2027.REF_DM}
+
+
+async def test_gift_from_with_2027_does_not_reset_order(
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+) -> None:
+    dialog.state = states.F2027_GIFT_FROM
+    dialog.data = {
+        "is_gift": True,
+        "name": "Мария",
+        "gender": "female",
+        "date": "1985-03-15",
+        "time": None,
+        "time_known": False,
+        "place": KASIMOV,
+    }
+    replies = await _handle(session, user, _incoming("С Новым 2027 годом! От Ани"))
+    assert dialog.state == states.F2027_CONFIRM
+    assert dialog.data["gift_from"] == "С Новым 2027 годом! От Ани"
+    assert "С Новым 2027 годом! От Ани" in replies[0].text
+    assert _events_of(session, events.F2027_SHOWN) == []
+
+
+async def test_paused_dialog_silences_2027_phrase_in_dm(
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+) -> None:
+    dialog.paused_until = datetime.now(UTC) + router.PAUSE
+    assert await _handle(session, user, _incoming("хочу 2027")) == []
+
+
+async def test_cmd_f2027_preserves_payload_ref(
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(forecast_2027, "DEMO_DIR", tmp_path / "missing")
+    replies = await _handle(
+        session,
+        user,
+        _incoming(payload={"cmd": "f2027", "ref": forecast_2027.REF_BROADCAST}),
+    )
+    assert len(replies) == 1
+    shown = _events_of(session, events.F2027_SHOWN)
+    assert shown[0].props == {"ref": forecast_2027.REF_BROADCAST}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("2027", "2027"),
+        ("  2027  ", "2027"),
+        ("хочу 2027", "2027"),
+        ("образец 2027", "2027"),
+        ("прогноз на 2027 в подарок", "2027"),
+        ("2027!", "2027"),
+        ("120275", None),
+        ("спасибо", None),
+    ],
+)
+def test_comments_recognizes_2027_code_word(text: str, expected: str | None) -> None:
+    assert comments.code_word(text) == expected
 
 
 async def test_self_branch_reuses_chart_and_creates_order(

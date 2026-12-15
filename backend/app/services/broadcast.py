@@ -9,8 +9,8 @@
 ходит: двенадцать абзацев написаны заранее на всю базу сразу, и стоимость
 рассылки не зависит от числа подписчиков.
 
-Кнопка под письмом запускает сценарий бота в этом же диалоге: у кого только
-знак — КАРТУ, у кого карта уже есть — VIP-разбор (решение 10.11.2026).
+Кнопка под письмом запускает сценарий бота в этом же диалоге: на период
+декабря ведёт всю базу на витрину «Прогноз на 2027» (до этого — КАРТА/VIP).
 """
 
 from __future__ import annotations
@@ -36,6 +36,11 @@ logger = logging.getLogger(__name__)
 VIP_BUTTON = ("💫 Полный разбор", {"cmd": "vip"})
 # Надпись как в меню бота: карту там считают на кого угодно, не только на себя.
 NATAL_BUTTON = (texts.BTN_NATAL, {"cmd": "natal"})
+# Сезонная декабрьская кнопка: ведёт всю базу рассылки на образец прогноза 2027.
+F2027_BUTTON = (
+    texts.BTN_F2027_BROADCAST,
+    {"cmd": "f2027", "ref": "f2027_broadcast"},
+)
 
 
 @dataclass(slots=True)
@@ -167,6 +172,12 @@ def compose(intro: str, sign: str, sign_text: str) -> str:
     return f"{intro.strip()}\n\n{sign}\n{sign_text.strip()}"
 
 
+def with_promo_ps(letter: str) -> str:
+    """Добавить сезонный постскриптум к письму утренней рассылки."""
+    ps = texts.BROADCAST_F2027_PS.strip()
+    return f"{letter.rstrip()}\n\n{ps}" if ps else letter
+
+
 def _random_id(target_date: date, sign: str) -> int:
     """Стабильное число для messages.send: одна дата и знак — одно значение.
 
@@ -233,10 +244,11 @@ async def preview(session: AsyncSession, target_date: date | None = None) -> Pre
     out = Preview(target_date=target_date)
 
     try:
-        out.letters = await letters_for(session, target_date)
+        letters = await letters_for(session, target_date)
     except LookupError as e:
         out.problem = str(e)
         return out
+    out.letters = {sign: with_promo_ps(text) for sign, text in letters.items()}
 
     people = await recipients(session, target_date)
     out.total = len(people)
@@ -273,15 +285,15 @@ async def run(
         report.delivered = len(people)
         return report
 
-    keyboards = {True: _bot_keyboard(*VIP_BUTTON), False: _bot_keyboard(*NATAL_BUTTON)}
+    keyboard = _bot_keyboard(*F2027_BUTTON)
 
-    # Отправляем группами по знаку и кнопке: транспорт шлёт один текст с одной
-    # клавиатурой на вызов. До 24 вызовов вместо письма на человека.
-    groups: dict[tuple[str, bool], list[Recipient]] = {}
+    # Отправляем группами по знаку: транспорт шлёт один текст с одной
+    # клавиатурой на вызов. До 12 вызовов вместо письма на человека.
+    groups: dict[str, list[Recipient]] = {}
     for person in people:
-        groups.setdefault((person.sign, person.has_chart), []).append(person)
+        groups.setdefault(person.sign, []).append(person)
 
-    for (sign, has_chart), group in groups.items():
+    for sign, group in groups.items():
         letter = letters.get(sign)
         if letter is None:
             # parse() уже проверил, что знаки все двенадцать, — сюда можно
@@ -293,11 +305,9 @@ async def run(
         try:
             results = await vk_api.send_messages(
                 list(by_vk_id),
-                letter,
-                # random_id общий у двух групп одного знака: VK сверяет его в
-                # паре с адресатом, а адресаты у групп не пересекаются.
+                with_promo_ps(letter),
                 random_id=_random_id(target_date, sign),
-                keyboard=keyboards[has_chart],
+                keyboard=keyboard,
             )
         except vk_api.VkError as e:
             # Сорвался весь вызов — ключ, сеть или спам-ограничение на нас.

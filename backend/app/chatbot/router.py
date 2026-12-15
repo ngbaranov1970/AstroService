@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 _CODE_KARTA = "карта"
 _CODE_PARA = "пара"
 _CODE_2027 = "2027"
+_REF_WIDGET_NATAL = "widget_natal"
+_REF_WIDGET_PAIR = "widget_pair"
+_CODE_2027_RE = re.compile(r"(?<!\d)2027(?!\d)")
 _RESET_TEXTS = frozenset({"меню", "начать", "старт", "start"})
 # Слова владельца в исходящем сообщении сообщества: «стоп» — бот молчит, «старт» — снова отвечает.
 _OWNER_STOP = "стоп"
@@ -43,6 +46,16 @@ _PAIR_STATES = frozenset(
 def normalize(text: str) -> str:
     """Нижний регистр, ё→е, края и повторные пробелы убрать."""
     return _WS.sub(" ", text.strip().lower().replace("ё", "е"))
+
+
+def _is_2027_ref(ref: str) -> bool:
+    """Любая ref-метка прогноза 2027: 2027, menu_2027, ads_2027, evening_2027."""
+    return "2027" in ref
+
+
+def mentions_2027(normalized: str) -> bool:
+    """Текст содержит отдельное число 2027 («2027», «хочу 2027», «прогноз на 2027г»)."""
+    return bool(_CODE_2027_RE.search(normalized))
 
 
 async def handle(
@@ -68,12 +81,16 @@ async def handle(
         bool(incoming.payload),
     )
 
-    # Переход по vk.me/...?ref=menu_2027 часто приходит вместе с кнопкой «Начать»
+    # Переходы по vk.me/...?ref= часто приходят вместе с кнопкой «Начать»
     # (payload={"command": "start"}): перехватываем ДО _is_reset, чтобы не потерять ref.
-    if incoming.ref == forecast_2027.REF_MENU_2027 and "cmd" not in payload:
-        return await forecast_2027.show(
-            session, user, dialog, ref=forecast_2027.REF_MENU_2027
-        )
+    if "cmd" not in payload and incoming.ref:
+        ref = incoming.ref.strip()
+        if _is_2027_ref(ref):
+            return await forecast_2027.show(session, user, dialog, ref=ref)
+        if ref == _REF_WIDGET_NATAL:
+            return await _start_natal(session, user, dialog, is_member)
+        if ref == _REF_WIDGET_PAIR:
+            return await _start_pair(session, user, dialog, is_member, ref=ref)
 
     if _is_reset(normalized, payload):
         await storage.reset(session, dialog)
@@ -86,7 +103,9 @@ async def handle(
     if _paused(dialog):
         return []
 
-    if normalized == _CODE_2027:
+    if normalized == _CODE_2027 or (
+        dialog.state != states.F2027_GIFT_FROM and mentions_2027(normalized)
+    ):
         return await forecast_2027.show(
             session, user, dialog, ref=incoming.ref or forecast_2027.REF_DM
         )

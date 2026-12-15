@@ -152,8 +152,10 @@ async def test_run_dostavka(stub) -> None:
     assert _event_names(session) == ["broadcast_sent", "broadcast_sent"]
 
 
-async def test_run_knopka_zavisit_ot_karty(stub, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Один знак, у одного карта есть, у другого только знак — две отправки."""
+async def test_run_knopka_vedet_na_2027_i_dobavlyaet_ps(
+    stub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """В декабре и с картой, и без карты получают общий текст с PS и кнопку на 2027."""
     people = [
         broadcast.Recipient(user_id=1, vk_id=101, sign="Лев"),
         broadcast.Recipient(user_id=2, vk_id=102, sign="Лев", has_chart=False),
@@ -165,12 +167,11 @@ async def test_run_knopka_zavisit_ot_karty(stub, monkeypatch: pytest.MonkeyPatch
             vk_api.SendResult(user_id=102, message_id=12),
         ],
     )
-    sent: list[tuple[list[int], dict]] = []
+    sent: list[tuple[list[int], str, dict]] = []
 
     async def fake_send(user_ids, text, *, random_id, keyboard=None):
-        # Из клавиатуры берём только action кнопки: кому какая команда досталась
         action = json.loads(keyboard)["buttons"][0][0]["action"]
-        sent.append((list(user_ids), action))
+        sent.append((list(user_ids), text, action))
         return [vk_api.SendResult(user_id=u, message_id=u) for u in user_ids]
 
     monkeypatch.setattr(vk_api, "send_messages", fake_send)
@@ -178,10 +179,12 @@ async def test_run_knopka_zavisit_ot_karty(stub, monkeypatch: pytest.MonkeyPatch
     report = await broadcast.run(FakeSession(), TODAY)
 
     assert report.delivered == 2
-    by_user = {ids[0]: action for ids, action in sent}
-    assert by_user[101]["type"] == "text"
-    assert json.loads(by_user[101]["payload"]) == {"cmd": "vip"}
-    assert json.loads(by_user[102]["payload"]) == {"cmd": "natal"}
+    assert len(sent) == 1
+    user_ids, text, action = sent[0]
+    assert sorted(user_ids) == [101, 102]
+    assert broadcast.texts.BROADCAST_F2027_PS in text
+    assert action["type"] == "text"
+    assert json.loads(action["payload"]) == {"cmd": "f2027", "ref": "f2027_broadcast"}
 
 
 async def test_run_otkaz_901_gasit_razreshenie(stub) -> None:

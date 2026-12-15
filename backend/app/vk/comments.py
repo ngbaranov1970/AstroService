@@ -37,14 +37,14 @@ OWNER_TEXT = (
 def code_word(text: str) -> str | None:
     """«КАРТА» / «ПАРА» / «2027» из текста комментария, иначе None.
 
-    «КАРТА 9.03.1987 Егорьевск» тоже КАРТА — как в личке.
+    «КАРТА 9.03.1987 Егорьевск» тоже КАРТА; для 2027 ловит любую фразу с числом 2027.
     """
     normalized = router.normalize(text)
     if normalized == "карта" or normalized.startswith("карта "):
         return "КАРТА"
     if normalized == "пара":
         return "ПАРА"
-    if normalized == "2027":
+    if router.mentions_2027(normalized):
         return "2027"
     return None
 

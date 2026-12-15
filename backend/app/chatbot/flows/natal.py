@@ -377,8 +377,18 @@ async def run_report(
     await session.commit()
 
     buttons: list[list[Button]] = []
+    if orders.is_for_sale(ReportType.FORECAST_2027):
+        buttons.append(
+            [
+                Button(
+                    texts.BTN_F2027_NATAL,
+                    {"cmd": "f2027", "ref": "f2027_natal"},
+                    color="positive",
+                )
+            ]
+        )
     if orders.is_for_sale(ReportType.VIP_NATAL):
-        buttons.append([Button(texts.BTN_VIP, {"cmd": "vip"}, color="positive")])
+        buttons.append([Button(texts.BTN_VIP, {"cmd": "vip"}, color="primary")])
     if not user.subscribed:
         buttons.append([Button(texts.BTN_DAILY, {"cmd": "subscribe"})])
     header = texts.NATAL_HEADER.format(summary=summary(data))

@@ -30,6 +30,8 @@ REF_MENU = "f2027_menu"
 REF_DM = "f2027_dm"
 REF_MENU_2027 = "menu_2027"
 REF_POST = "f2027_post"
+REF_NATAL = "f2027_natal"
+REF_BROADCAST = "f2027_broadcast"
 
 DEMO_DIR = Path(__file__).resolve().parents[2] / "assets" / "forecast_2027" / "demo"
 DEMO_PDF_NAME = "Образец_Прогноз_2027_Звездочет.pdf"
@@ -125,7 +127,9 @@ async def dispatch(
     cmd = payload.get("cmd")
     data = dict(dialog.data or {})
     if cmd == "f2027":
-        return await show(session, user, dialog, ref=REF_MENU)
+        raw_ref = payload.get("ref")
+        ref = raw_ref.strip() if isinstance(raw_ref, str) and raw_ref.strip() else REF_MENU
+        return await show(session, user, dialog, ref=ref)
     if cmd == "f2027_self":
         return await _start_self(session, user, dialog, data)
     if cmd == "f2027_gift":

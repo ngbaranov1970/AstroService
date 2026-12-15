@@ -86,8 +86,13 @@ def patched_storage(
     return dialog
 
 
-def _incoming(text: str, *, payload: dict[str, Any] | None = None) -> Incoming:
-    return Incoming(platform="vk", external_id="100", text=text, payload=payload)
+def _incoming(
+    text: str,
+    *,
+    payload: dict[str, Any] | None = None,
+    ref: str | None = None,
+) -> Incoming:
+    return Incoming(platform="vk", external_id="100", text=text, payload=payload, ref=ref)
 
 
 async def _handle(
@@ -331,6 +336,54 @@ async def test_gate_does_not_touch_vip(
     check = _member()
     await _gated(session, user, _incoming("", payload={"cmd": "vip"}), check)
     assert check.calls == 0
+
+
+async def test_widget_natal_ref_starts_natal_and_respects_gate(
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+) -> None:
+    [gate_reply] = await _gated(
+        session,
+        user,
+        _incoming("Начать", payload={"command": "start"}, ref="widget_natal"),
+        _member(False),
+    )
+    assert gate_reply.text == texts.GATE_NATAL
+
+    [natal_reply] = await _gated(
+        session,
+        user,
+        _incoming("Начать", payload={"command": "start"}, ref="widget_natal"),
+        _member(True),
+    )
+    assert natal_reply.text == texts.NATAL_ASK_ALL
+    assert dialog.state == states.NATAL_DATE
+
+
+async def test_widget_pair_ref_starts_pair_and_respects_gate(
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+) -> None:
+    [gate_reply] = await _gated(
+        session,
+        user,
+        _incoming("Начать", payload={"command": "start"}, ref="widget_pair"),
+        _member(False),
+    )
+    assert gate_reply.text == texts.GATE_PAIR
+
+    [pair_reply] = await _gated(
+        session,
+        user,
+        _incoming("Начать", payload={"command": "start"}, ref="widget_pair"),
+        _member(True),
+    )
+    assert pair_reply.text == texts.PAIR_ASK_SELF
+    assert dialog.data["pair"]["ref"] == "widget_pair"
 
 
 # --- повторное приветствие и пауза владельца ---

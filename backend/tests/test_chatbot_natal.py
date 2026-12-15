@@ -251,8 +251,12 @@ async def test_run_report_success(monkeypatch, session, user, dialog) -> None:
     assert out[0].text.startswith(texts.NATAL_HEADER.split("{")[0])
     # Личка VK markdown не рисует: решётки и звёздочки до человека не доходят.
     assert out[0].text.endswith("\n\nСолнце\nТекст разбора")
-    payloads = [b.payload["cmd"] for row in out[0].buttons for b in row if isinstance(b, Button)]
-    assert payloads == ["vip", "subscribe"]
+    payloads = [b.payload for row in out[0].buttons for b in row if isinstance(b, Button)]
+    assert payloads == [
+        {"cmd": "f2027", "ref": "f2027_natal"},
+        {"cmd": "vip"},
+        {"cmd": "subscribe"},
+    ]
     assert {"chart_created", "report_requested", "report_ready"} <= set(session.event_names())
     assert user.subscribed is False  # КАРТА не подписывает
 
