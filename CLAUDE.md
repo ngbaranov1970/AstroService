@@ -86,7 +86,7 @@ HMAC от `initData`, той же формы, что VK-шный `sign`.
 секреты — в корневом `.env`. Подробности и обоснование — в
 [docs/astro-context.md](docs/astro-context.md), раздел «Деплой: что решено».
 
-Прод-стенд: `ssh ngbaranov@89.58.8.122`, проект в
+Прод-стенд: `ssh ngbaranov@91.132.190.150`, проект в
 `~/projects/AstroService`. Канонический домен — `astrozvezdochet.ru` (переезд
 28.08.2026): он в кабинетах ЮKassa и VK и во всех ссылках. Старый
 `ngbaranov.top` и `www` отвечают 301 на него, кроме `/webhooks/*`

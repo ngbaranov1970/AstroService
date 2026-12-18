@@ -26,7 +26,7 @@
 
 **Инфраструктура и прод:**
 - `docker-compose.yml` в корне (`db`, `api`, `caddy`); секреты в корневом `.env`.
-- Прод: `ssh ngbaranov@89.58.8.122`, проект в `~/projects/AstroService`, домен `astrozvezdochet.ru`.
+- Прод: `ssh ngbaranov@91.132.190.150`, проект в `~/projects/AstroService`, домен `astrozvezdochet.ru`.
 - Оболочка на проде — **fish** (не bash: `$(...)` и `for ... do` не работают).
 - Выкатка только с `--build`. Миграции при старте не применяются — запускать вручную: `docker compose run --rm api alembic upgrade head`.
 - В VK авторизация едет в URL (`?s=<JWT>`), а не в cookie (в iframe / WKWebView iOS cookie режется).
