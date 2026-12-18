@@ -223,6 +223,10 @@ F2027_ORDER_CREATED = "f2027_order_created"
 F2027_PAID = "f2027_paid"
 F2027_DELIVERED = "f2027_delivered"
 
+# --- Праздничный розыгрыш к 1000 подписчиков -------------------------------
+# Участник написал «1000» в личку и прошёл проверку подписки. В props — number.
+GIVEAWAY_1000_JOINED = "giveaway_1000_joined"
+
 
 async def log(
     session: AsyncSession,

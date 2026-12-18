@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chatbot import states, storage
-from app.chatbot.flows import forecast_2027, gate, menu, natal, pair, vip
+from app.chatbot.flows import forecast_2027, gate, giveaway_1000, menu, natal, pair, vip
 from app.chatbot.types import Incoming, Job, MemberCheck, Outgoing
 from app.models import BotDialog, User
 
@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 _CODE_KARTA = "карта"
 _CODE_PARA = "пара"
 _CODE_2027 = "2027"
+_CODES_1000 = frozenset({"1000", "1 000"})
 _REF_WIDGET_NATAL = "widget_natal"
 _REF_WIDGET_PAIR = "widget_pair"
 _CODE_2027_RE = re.compile(r"(?<!\d)2027(?!\d)")
@@ -103,6 +104,8 @@ async def handle(
     if _paused(dialog):
         return []
 
+    if normalized in _CODES_1000:
+        return await _start_giveaway_1000(session, user, dialog, is_member)
     if normalized == _CODE_2027 or (
         dialog.state != states.F2027_GIFT_FROM and mentions_2027(normalized)
     ):
@@ -208,6 +211,10 @@ async def _dispatch_cmd(
         return await _start_pair(session, user, dialog, is_member, ref=pair.REF_MENU)
     if cmd == gate.CMD_CHECK:
         # «Я подписался»: проверяем заново и продолжаем с места остановки.
+        if payload.get("target") == gate.TARGET_GIVEAWAY_1000:
+            return await _start_giveaway_1000(
+                session, user, dialog, is_member, retry=True
+            )
         if payload.get("target") == gate.TARGET_PAIR:
             # ref входа гейт сохранил в своей метке — берём до того, как он её снимет.
             return await _start_pair(
@@ -265,3 +272,20 @@ async def _start_pair(
     if blocked is not None:
         return blocked
     return await pair.start(session, user, dialog, ref=ref)
+
+
+async def _start_giveaway_1000(
+    session: AsyncSession,
+    user: User,
+    dialog: BotDialog,
+    is_member: MemberCheck | None,
+    *,
+    retry: bool = False,
+) -> Sequence[Outgoing]:
+    """Праздничный розыгрыш к 1000 подписчиков: сначала подписка, затем выдача номера."""
+    blocked = await gate.closed(
+        session, user, dialog, is_member, gate.TARGET_GIVEAWAY_1000, retry=retry
+    )
+    if blocked is not None:
+        return blocked
+    return await giveaway_1000.join(session, user, dialog)

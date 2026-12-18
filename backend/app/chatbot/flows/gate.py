@@ -19,10 +19,15 @@ from app.services import events
 
 TARGET_NATAL = "natal"
 TARGET_PAIR = "pair"
+TARGET_GIVEAWAY_1000 = "giveaway_1000"
 CMD_CHECK = "gate_check"
 
 _KEY = "gate"
-_TEXTS = {TARGET_NATAL: texts.GATE_NATAL, TARGET_PAIR: texts.GATE_PAIR}
+_TEXTS = {
+    TARGET_NATAL: texts.GATE_NATAL,
+    TARGET_PAIR: texts.GATE_PAIR,
+    TARGET_GIVEAWAY_1000: texts.GATE_GIVEAWAY_1000,
+}
 # Сообщение с датой рождения длиннее не бывает; простыню в data не кладём.
 _TEXT_LIMIT = 500
 
