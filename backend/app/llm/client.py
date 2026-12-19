@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from dataclasses import dataclass
 
@@ -53,10 +54,19 @@ DEFAULT_TEMPERATURE = 1.0
 # отсюда щедрый read-таймаут при обычном connect.
 TIMEOUT = httpx.Timeout(connect=10.0, read=300.0, write=30.0, pool=10.0)
 
-# Одна повторная попытка на сетевые сбои и перегрузку (429/5xx): чаще всего
-# этого достаточно, а бесконечные ретраи на платном API опасны.
+# Одна повторная попытка на сетевые сбои, перегрузку (429/5xx) и утечку CJK:
+# чаще всего этого достаточно, а бесконечные ретраи на платном API опасны.
 RETRY_STATUS = {429, 500, 502, 503, 504}
 RETRY_DELAY_S = 3.0
+
+# Китайские иероглифы (CJK Unified + Ext A) и японская кана, которые иногда
+# просачиваются в русский текст DeepSeek.
+_CJK_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff]+")
+
+
+def has_cjk(text: str) -> bool:
+    """Есть ли в ответе модели китайские иероглифы или японская кана."""
+    return bool(_CJK_RE.search(text))
 
 
 class LLMError(RuntimeError):
@@ -185,32 +195,49 @@ async def _send_with_retries(
         else:
             if resp.status_code == 200:
                 result = _parse(resp, requested_model=model)
-                # Главная строка лога: по ней видно и скорость, и деньги.
-                # cached — токены промпта, отданные из кеша DeepSeek: они в
-                # ~10 раз дешевле, и по ним видно, работает ли стабильный
-                # системный префикс промпта.
-                logger.info(
-                    "%s ответил за %.1f с: %d ток. промпт (%d из кеша) + %d ток. ответ",
-                    result.model,
-                    time.perf_counter() - started,
-                    result.usage.prompt_tokens,
-                    result.usage.cached_prompt_tokens,
-                    result.usage.completion_tokens,
+                cjk_hits = _CJK_RE.findall(result.text)
+                if cjk_hits:
+                    cjk_chars = sum(len(chunk) for chunk in cjk_hits)
+                    last_error = LLMError(
+                        f"{result.model} вернул CJK-символы ({cjk_chars} симв.)"
+                    )
+                    # Логируем только счётчики и размеры: текст ответа может содержать ПДн.
+                    logger.warning(
+                        "Попытка %d/2: %s вернул CJK-символы (%d фрагм., %d симв. из %d)",
+                        attempt,
+                        result.model,
+                        len(cjk_hits),
+                        cjk_chars,
+                        len(result.text),
+                    )
+                else:
+                    # Главная строка лога: по ней видно и скорость, и деньги.
+                    # cached — токены промпта, отданные из кеша DeepSeek: они в
+                    # ~10 раз дешевле, и по ним видно, работает ли стабильный
+                    # системный префикс промпта.
+                    logger.info(
+                        "%s ответил за %.1f с: %d ток. промпт (%d из кеша) + %d ток. ответ",
+                        result.model,
+                        time.perf_counter() - started,
+                        result.usage.prompt_tokens,
+                        result.usage.cached_prompt_tokens,
+                        result.usage.completion_tokens,
+                    )
+                    return result
+            else:
+                # Тело ошибки провайдера полезно в логах, но обрезаем: там может
+                # быть эхо промпта.
+                last_error = LLMError(f"{provider_label} HTTP {resp.status_code}: {resp.text[:300]}")
+                if resp.status_code not in RETRY_STATUS:
+                    logger.warning("%s вернул %d — не повторяем", provider_label, resp.status_code)
+                    break
+                logger.warning(
+                    "Попытка %d/2: %s вернул %d, повтор через %.0f с",
+                    attempt,
+                    provider_label,
+                    resp.status_code,
+                    RETRY_DELAY_S,
                 )
-                return result
-            # Тело ошибки провайдера полезно в логах, но обрезаем: там может
-            # быть эхо промпта.
-            last_error = LLMError(f"{provider_label} HTTP {resp.status_code}: {resp.text[:300]}")
-            if resp.status_code not in RETRY_STATUS:
-                logger.warning("%s вернул %d — не повторяем", provider_label, resp.status_code)
-                break
-            logger.warning(
-                "Попытка %d/2: %s вернул %d, повтор через %.0f с",
-                attempt,
-                provider_label,
-                resp.status_code,
-                RETRY_DELAY_S,
-            )
         if attempt == 1:
             await asyncio.sleep(RETRY_DELAY_S)
 

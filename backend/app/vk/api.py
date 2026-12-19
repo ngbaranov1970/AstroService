@@ -48,6 +48,8 @@ MAX_RECIPIENTS = 100
 PAUSE_BETWEEN_CHUNKS = 0.34
 
 TIMEOUT = httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0)
+# Для загрузки файлов (PNG до 1.5 МБ и PDF ~700 КБ) даём увеличенный write/read-таймаут.
+UPLOAD_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
 
 # Сколько раз повторяем вызов, сорвавшийся целиком.
 MAX_ATTEMPTS = 3
@@ -225,6 +227,41 @@ async def _send_chunk(
     return results
 
 
+async def _post_upload(
+    upload_url: str, *, files: dict[str, Any], label: str
+) -> dict[str, Any]:
+    """POST файла на upload-сервер VK с повторами при временных сбоях сети/5xx."""
+    last_error = ""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            # Отдельный клиент: адрес загрузки — чужой хост, ключ сообщества ему не шлём.
+            async with httpx.AsyncClient(timeout=UPLOAD_TIMEOUT) as client:
+                resp = await client.post(upload_url, files=files)
+        except httpx.HTTPError as e:
+            last_error = f"сеть: {type(e).__name__}"
+        else:
+            status_code = getattr(resp, "status_code", 200)
+            if status_code >= 500:
+                last_error = f"HTTP {status_code}"
+            else:
+                try:
+                    uploaded = resp.json()
+                except ValueError as e:
+                    last_error = f"не JSON: {e}"
+                else:
+                    if isinstance(uploaded, dict):
+                        return uploaded
+                    raise VkError(f"VK: сервер загрузки вернул неожиданный ответ ({label})")
+
+        if attempt < MAX_ATTEMPTS:
+            logger.warning(
+                "VK upload (%s): попытка %s не удалась (%s)", label, attempt, last_error
+            )
+            await asyncio.sleep(0.5 * 2 ** (attempt - 1))
+
+    raise VkError(f"VK: загрузка {label} не удалась: {last_error}")
+
+
 async def upload_message_photo(peer_id: int, image: bytes) -> str:
     """Загрузить PNG для сообщения в этот диалог; вернуть строку вложения.
 
@@ -237,17 +274,13 @@ async def upload_message_photo(peer_id: int, image: bytes) -> str:
     if not upload_url:
         raise VkError("VK photos.getMessagesUploadServer: нет upload_url")
 
-    # Отдельный клиент: адрес загрузки — чужой хост, ключ сообщества ему не шлём.
-    try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-            resp = await client.post(
-                upload_url, files={"photo": ("card.png", image, "image/png")}
-            )
-        uploaded = resp.json()
-    except (httpx.HTTPError, ValueError) as e:
-        raise VkError(f"VK: загрузка фото не удалась: {e}") from e
+    uploaded = await _post_upload(
+        upload_url,
+        files={"photo": ("card.png", image, "image/png")},
+        label="фото",
+    )
     # Пустой photo ("[]") — VK файл не принял: не тот формат или размер.
-    if not isinstance(uploaded, dict) or uploaded.get("photo") in (None, "", "[]"):
+    if uploaded.get("photo") in (None, "", "[]"):
         raise VkError("VK: сервер загрузки не принял фото")
 
     saved = await _request(
@@ -283,16 +316,12 @@ async def upload_message_doc(
     if not upload_url:
         raise VkError("VK docs.getMessagesUploadServer: нет upload_url")
 
-    # Отдельный клиент: адрес загрузки — чужой хост, ключ сообщества ему не шлём.
-    try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-            resp = await client.post(
-                upload_url, files={"file": (filename, content, mime_type)}
-            )
-        uploaded = resp.json()
-    except (httpx.HTTPError, ValueError) as e:
-        raise VkError(f"VK: загрузка документа не удалась: {e}") from e
-    file_field = uploaded.get("file") if isinstance(uploaded, dict) else None
+    uploaded = await _post_upload(
+        upload_url,
+        files={"file": (filename, content, mime_type)},
+        label="документа",
+    )
+    file_field = uploaded.get("file")
     if not file_field:
         raise VkError("VK: сервер загрузки не принял документ")
 

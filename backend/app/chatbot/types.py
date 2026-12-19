@@ -76,6 +76,10 @@ class Reply:
     # Несколько изображений (превью витрины 2027) и/или документ (PDF-образец).
     images: Sequence[bytes] = ()
     document: Document | None = None
+    # Признак статических вложений, которые адаптер может кешировать; ядро о VK не знает.
+    static_attachments_key: str | None = None
+    # Текст вместо text, если document был задан, но не прикрепился при отправке.
+    fallback_text_without_doc: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -522,3 +522,153 @@ async def test_upload_message_doc_parses_v5_dict_response(monkeypatch):
     assert attachment == "doc-55_999_abc"
     assert calls[0] == ("docs.getMessagesUploadServer", {"peer_id": 100, "type": "doc"})
     assert calls[1] == ("docs.save", {"file": "uploaded_token", "title": "demo.pdf"})
+
+
+async def test_static_demo_caches_photo_globally_and_doc_per_peer(monkeypatch):
+    bot.clear_attachment_cache()
+    monkeypatch.setattr(bot, "_configured_demo_attachments", lambda: None)
+    photo = AsyncMock(side_effect=["photo-1_10_ak"])
+    doc = AsyncMock(side_effect=["doc-1_20_a", "doc-1_21_b"])
+    send = AsyncMock(return_value=api.SendResult(user_id=100, message_id=42))
+    monkeypatch.setattr(bot.api, "upload_message_photo", photo)
+    monkeypatch.setattr(bot.api, "upload_message_doc", doc)
+    monkeypatch.setattr(bot.api, "send_message", send)
+
+    reply = Reply(
+        "Витрина",
+        images=[b"demo_png"],
+        document=Document(filename="sample.pdf", content=b"%PDF-demo"),
+        static_attachments_key="forecast_2027_demo",
+        fallback_text_without_doc="Без образца",
+    )
+    assert await bot._send_replies(100, "k1", [reply], 0, 1) == 1
+    assert await bot._send_replies(100, "k2", [reply], 0, 1) == 1
+    assert await bot._send_replies(200, "k3", [reply], 0, 2) == 1
+
+    # Фото загружено один раз на оба peer_id, документ — по разу на каждый peer_id.
+    assert photo.await_count == 1
+    assert doc.await_count == 2
+    assert send.await_args_list[0].kwargs["attachment"] == "photo-1_10_ak,doc-1_20_a"
+    assert send.await_args_list[1].kwargs["attachment"] == "photo-1_10_ak,doc-1_20_a"
+    assert send.await_args_list[2].kwargs["attachment"] == "photo-1_10_ak,doc-1_21_b"
+    bot.clear_attachment_cache()
+
+
+async def test_env_demo_attachments_skips_uploads(monkeypatch):
+    bot.clear_attachment_cache()
+    monkeypatch.setattr(
+        bot, "_configured_demo_attachments", lambda: "photo-9_1_k, doc-9_2_k"
+    )
+    photo = AsyncMock()
+    doc = AsyncMock()
+    send = AsyncMock(return_value=api.SendResult(user_id=100, message_id=42))
+    monkeypatch.setattr(bot.api, "upload_message_photo", photo)
+    monkeypatch.setattr(bot.api, "upload_message_doc", doc)
+    monkeypatch.setattr(bot.api, "send_message", send)
+
+    reply = Reply(
+        "С образцом",
+        images=[b"demo_png"],
+        document=Document(filename="sample.pdf", content=b"%PDF-demo"),
+        static_attachments_key="forecast_2027_demo",
+        fallback_text_without_doc="Без образца",
+    )
+    assert await bot._send_replies(100, "k", [reply], 0, 1) == 1
+    photo.assert_not_awaited()
+    doc.assert_not_awaited()
+    assert send.await_args.args[1] == "С образцом"
+    assert send.await_args.kwargs["attachment"] == "photo-9_1_k,doc-9_2_k"
+
+
+async def test_doc_upload_failure_uses_fallback_text(monkeypatch):
+    bot.clear_attachment_cache()
+    monkeypatch.setattr(bot, "_configured_demo_attachments", lambda: None)
+    photo = AsyncMock(return_value="photo-1_10_ak")
+    doc = AsyncMock(side_effect=api.VkError("timeout"))
+    send = AsyncMock(return_value=api.SendResult(user_id=100, message_id=42))
+    monkeypatch.setattr(bot.api, "upload_message_photo", photo)
+    monkeypatch.setattr(bot.api, "upload_message_doc", doc)
+    monkeypatch.setattr(bot.api, "send_message", send)
+
+    reply = Reply(
+        "Выше полный 10-страничный образец",
+        images=[b"demo_png"],
+        document=Document(filename="sample.pdf", content=b"%PDF-demo"),
+        static_attachments_key="forecast_2027_demo",
+        fallback_text_without_doc="Описание без упоминания PDF",
+    )
+    assert await bot._send_replies(100, "k", [reply], 0, 1) == 1
+    assert send.await_args.args[1] == "Описание без упоминания PDF"
+    assert send.await_args.kwargs["attachment"] == "photo-1_10_ak"
+    bot.clear_attachment_cache()
+
+
+async def test_stale_cached_attachment_invalidates_and_reuploads(monkeypatch):
+    bot.clear_attachment_cache()
+    monkeypatch.setattr(bot, "_configured_demo_attachments", lambda: None)
+    photo = AsyncMock(side_effect=["photo-1_old", "photo-1_new"])
+    doc = AsyncMock(side_effect=["doc-1_old", "doc-1_new"])
+    send = AsyncMock(
+        side_effect=[
+            api.SendResult(user_id=100, message_id=1),
+            api.VkError("VK messages.send: ошибка 100 — invalid attachment"),
+            api.SendResult(user_id=100, message_id=2),
+        ]
+    )
+    monkeypatch.setattr(bot.api, "upload_message_photo", photo)
+    monkeypatch.setattr(bot.api, "upload_message_doc", doc)
+    monkeypatch.setattr(bot.api, "send_message", send)
+
+    reply = Reply(
+        "С образцом",
+        images=[b"demo_png"],
+        document=Document(filename="sample.pdf", content=b"%PDF-demo"),
+        static_attachments_key="forecast_2027_demo",
+        fallback_text_without_doc="Без образца",
+    )
+    assert await bot._send_replies(100, "k1", [reply], 0, 1) == 1
+    assert await bot._send_replies(100, "k2", [reply], 0, 1) == 1
+    assert photo.await_count == 2
+    assert doc.await_count == 2
+    assert send.await_args_list[2].kwargs["attachment"] == "photo-1_new,doc-1_new"
+    bot.clear_attachment_cache()
+
+
+async def test_upload_message_doc_retries_on_connect_error(monkeypatch):
+    import httpx
+
+    attempts = 0
+
+    async def fake_request(method: str, data: dict):
+        if method == "docs.getMessagesUploadServer":
+            return {"upload_url": "https://upload.vk.ru/doc"}
+        if method == "docs.save":
+            return {"doc": {"owner_id": -55, "id": 777, "access_key": "xyz"}}
+        raise AssertionError(method)
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {"file": "uploaded_ok"}
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, files):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise httpx.ConnectError("transient")
+            return FakeResp()
+
+    monkeypatch.setattr(api, "_request", fake_request)
+    monkeypatch.setattr(api.httpx, "AsyncClient", lambda **kw: FakeClient())
+    monkeypatch.setattr(api.asyncio, "sleep", AsyncMock())
+
+    assert await api.upload_message_doc(100, b"%PDF", filename="demo.pdf") == "doc-55_777_xyz"
+    assert attempts == 2

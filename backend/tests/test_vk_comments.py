@@ -273,3 +273,31 @@ async def test_pair_stats_by_ref():
     assert stats.rows == [("pair_post", [2, 1, 1, 1, 1, 0]), ("pair_vip", [1, 0, 0, 0, 0, 0])]
     # Человек 2 вошёл с двух меток — в итоге он один.
     assert stats.total == [2, 1, 1, 1, 1, 0]
+
+
+async def test_forecast_2027_stats_by_ref_and_gifts():
+    now = datetime(2026, 12, 19, 12, tzinfo=UTC)
+    rows = [
+        (events.F2027_SHOWN, 1, {"ref": "menu_2027"}),
+        (events.F2027_SHOWN, 1, {"ref": "menu_2027"}),
+        (events.F2027_SHOWN, 2, {"ref": "menu_2027"}),
+        (events.F2027_SHOWN, 2, {"ref": "f2027_post"}),
+        (events.F2027_SHOWN, 3, {"ref": None}),
+        (events.F2027_ORDER_CREATED, 1, {"ref": "menu_2027", "is_gift": False}),
+        (events.F2027_ORDER_CREATED, 2, {"ref": "f2027_post", "is_gift": True}),
+        (events.F2027_PAID, 1, {"ref": "menu_2027", "is_gift": False}),
+        (events.F2027_PAID, 2, {"ref": "f2027_post", "is_gift": True}),
+        (events.F2027_DELIVERED, 2, {"ref": "f2027_post", "is_gift": True}),
+    ]
+    session = SimpleNamespace(execute=AsyncMock(return_value=rows))
+
+    stats = await admin.forecast_2027_stats(session, since=now, until=now)
+
+    assert stats.titles == ["Показан", "Заказ", "Оплата", "Отправлен"]
+    assert stats.rows == [
+        ("menu_2027", [2, 1, 1, 0]),
+        ("f2027_post", [1, 1, 1, 1]),
+        ("—", [1, 0, 0, 0]),
+    ]
+    assert stats.total == [3, 2, 2, 1]
+    assert stats.gifts == [0, 1, 1, 1]

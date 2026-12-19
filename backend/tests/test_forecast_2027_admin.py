@@ -819,5 +819,45 @@ def test_pdf_preview_route_real_render_and_404(
     assert session.commits == 1
 
 
+def test_admin_funnel_renders_forecast_2027_block(
+    client: TestClient, holder: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.services import admin as admin_service
+
+    monkeypatch.setattr(admin_service, "build_funnels", AsyncMock(return_value=[]))
+    monkeypatch.setattr(admin_service, "count_events", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        admin_service,
+        "bot_stats",
+        AsyncMock(return_value=admin_service.BotStats(titles=[], weeks=[], refs=[])),
+    )
+    monkeypatch.setattr(
+        admin_service,
+        "pair_stats",
+        AsyncMock(return_value=admin_service.PairStats(titles=[], rows=[], total=[])),
+    )
+    monkeypatch.setattr(
+        admin_service,
+        "forecast_2027_stats",
+        AsyncMock(
+            return_value=admin_service.Forecast2027Stats(
+                titles=["Показан", "Заказ", "Оплата", "Отправлен"],
+                rows=[("menu_2027", [5, 2, 1, 1])],
+                total=[5, 2, 1, 1],
+                gifts=[0, 1, 1, 1],
+            )
+        ),
+    )
+
+    resp = client.get("/admin/funnel?since=2026-12-01&until=2026-12-19")
+    assert resp.status_code == 200
+    assert "Прогноз на 2027 в боте" in resp.text
+    assert "menu_2027" in resp.text
+    assert "Всего людей" in resp.text
+    assert "В том числе в подарок" in resp.text
+
+
 async def _async_val(val):
     return val

@@ -168,11 +168,33 @@ async def test_code_word_2027_and_demo_assets(
     assert replies[0].document is not None
     assert replies[0].document.filename == forecast_2027.DEMO_PDF_NAME
     assert replies[0].document.content == b"%PDF-sample"
+    assert replies[0].static_attachments_key == forecast_2027.DEMO_ATTACHMENTS_KEY
+    assert replies[0].fallback_text_without_doc == texts.F2027_INTRO_NO_DEMO.format(price=490)
+    assert "полный 10-страничный образец" in replies[0].text
     labels = [btn.label for row in replies[0].buttons for btn in row]
     assert texts.BTN_F2027_SELF in labels
     assert texts.BTN_F2027_GIFT in labels
     shown = _events_of(session, events.F2027_SHOWN)
     assert shown[0].props == {"ref": forecast_2027.REF_DM}
+
+
+async def test_showcase_without_pdf_omits_sample_promise(
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "01_cover.png").write_bytes(b"png1")
+    monkeypatch.setattr(forecast_2027, "DEMO_DIR", tmp_path)
+
+    replies = await _handle(session, user, _incoming("2027"))
+    assert len(replies) == 1
+    assert replies[0].images == [b"png1"]
+    assert replies[0].document is None
+    assert replies[0].text == texts.F2027_INTRO_NO_DEMO.format(price=490)
+    assert "полный 10-страничный образец" not in replies[0].text
 
 
 @pytest.mark.parametrize(

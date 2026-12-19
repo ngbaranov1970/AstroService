@@ -176,6 +176,9 @@ async def funnel(
     pair = await admin_service.pair_stats(
         session, since=start, until=end, include_testers=include_testers
     )
+    forecast_2027 = await admin_service.forecast_2027_stats(
+        session, since=start, until=end, include_testers=include_testers
+    )
 
     return templates.TemplateResponse(
         request,
@@ -185,6 +188,7 @@ async def funnel(
             "extra": [(title, counts.get(name, 0)) for name, title in FUNNEL_EXTRA.items()],
             "bot": bot,
             "pair": pair,
+            "forecast_2027": forecast_2027,
             "bot_goal": admin_service.BOT_ALLOWED_GOAL,
             # Строками: они же уходят обратно в поля формы как есть.
             "since": first.isoformat(),

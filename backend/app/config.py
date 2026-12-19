@@ -186,6 +186,9 @@ class Settings(BaseSettings):
     forecast_2027_llm_model: str = "anthropic/claude-opus-5.5"
     forecast_2027_llm_base_url: str | None = None
     forecast_2027_llm_api_key: SecretStr | None = None
+    # Готовые VK-вложения витрины через запятую (например, photo-1_2,doc-1_3);
+    # если задано, адаптер не загружает статические демо-файлы в VK API.
+    forecast_2027_demo_attachments: str | None = None
 
     # --- ЮKassa -----------------------------------------------------------
     # Идентификатор магазина и секретный ключ из личного кабинета: вместе они
@@ -225,6 +228,7 @@ class Settings(BaseSettings):
         "app_base_url",
         "forecast_2027_llm_base_url",
         "forecast_2027_llm_api_key",
+        "forecast_2027_demo_attachments",
         mode="before",
     )
     @classmethod

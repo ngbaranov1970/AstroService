@@ -89,12 +89,16 @@ async def dispatch(
             return await start_ask_sign(
                 session, user, dialog, pending="today"
             )
+        if dialog.state != states.IDLE:
+            await storage.reset(session, dialog)
         return await reply_today(session, user)
     if cmd == "month":
         if not knows_sign(user):
             return await start_ask_sign(
                 session, user, dialog, pending="month"
             )
+        if dialog.state != states.IDLE:
+            await storage.reset(session, dialog)
         return await reply_month(session, user)
     if cmd == "subscribe":
         # Рассылка без знака человеку ничего не пришлёт (broadcast.recipients
@@ -104,8 +108,12 @@ async def dispatch(
             return await start_ask_sign(
                 session, user, dialog, pending="subscribe"
             )
+        if dialog.state != states.IDLE:
+            await storage.reset(session, dialog)
         return reply_subscribe(user)
     if cmd == "unsubscribe":
+        if dialog.state != states.IDLE:
+            await storage.reset(session, dialog)
         return reply_unsubscribe(user)
     return None
 
@@ -157,9 +165,26 @@ async def handle_ask_sign(
 
     guess = parse.parse_birth(normalized)
     if guess.bad_date:
-        return [Reply(text=texts.SIGN_DATE_RANGE)]
+        return [
+            Reply(
+                text=texts.SIGN_DATE_RANGE,
+                buttons=[[Button(texts.BTN_MENU, {"cmd": "menu"})]],
+                inline=True,
+            )
+        ]
     if guess.birth_date is None:
-        return [Reply(text=texts.SIGN_BAD_DATE)]
+        return [
+            Reply(
+                text=texts.SIGN_BAD_DATE,
+                buttons=[
+                    [
+                        Button(texts.BTN_MY_SIGN, {"cmd": "sign"}),
+                        Button(texts.BTN_MENU, {"cmd": "menu"}),
+                    ]
+                ],
+                inline=True,
+            )
+        ]
     return await _apply_birth_date(session, user, dialog, guess.birth_date, data)
 
 
@@ -201,7 +226,13 @@ async def _ask_date(
 ) -> list[Reply]:
     next_data = {**data, "mode": "date"}
     await storage.save(session, dialog, state=states.ASK_SIGN, data=next_data)
-    return [Reply(text=texts.ASK_SIGN_DATE)]
+    return [
+        Reply(
+            text=texts.ASK_SIGN_DATE,
+            buttons=[[Button(texts.BTN_MENU, {"cmd": "menu"})]],
+            inline=True,
+        )
+    ]
 
 
 async def _apply_birth_date(

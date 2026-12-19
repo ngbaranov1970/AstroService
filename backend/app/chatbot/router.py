@@ -27,10 +27,28 @@ _CODE_KARTA = "карта"
 _CODE_PARA = "пара"
 _CODE_2027 = "2027"
 _CODES_1000 = frozenset({"1000", "1 000"})
-_REF_WIDGET_NATAL = "widget_natal"
-_REF_WIDGET_PAIR = "widget_pair"
+_REF_NATAL = frozenset({"widget_natal", "menu_natal"})
+_REF_PAIR = frozenset({"widget_pair", "menu_pair"})
+_REF_HOROSCOPE = frozenset({"widget_horoscope", "menu_horoscope"})
 _CODE_2027_RE = re.compile(r"(?<!\d)2027(?!\d)")
 _RESET_TEXTS = frozenset({"меню", "начать", "старт", "start"})
+_ASK_SIGN_CANCEL = frozenset({"отмена", "назад", "выйти"})
+_LEADING_NON_WORD = re.compile(r"^[^\w]+")
+# Текстовые названия кнопок меню (в том числе если человек набрал их вручную).
+_MENU_TEXT_CMDS: dict[str, str] = {
+    "подписаться": "subscribe",
+    "гороскоп по утрам": "subscribe",
+    "отписаться": "unsubscribe",
+    "гороскоп дня": "today",
+    "гороскоп на сегодня": "today",
+    "на месяц": "month",
+    "гороскоп на месяц": "month",
+    "натальная карта": "natal",
+    "совместимость": "pair",
+    "мой знак": "sign",
+    "карта с астрологом": "vip",
+    "пара с астрологом": "pair_astrologer",
+}
 # Слова владельца в исходящем сообщении сообщества: «стоп» — бот молчит, «старт» — снова отвечает.
 _OWNER_STOP = "стоп"
 _OWNER_START = "старт"
@@ -57,6 +75,15 @@ def _is_2027_ref(ref: str) -> bool:
 def mentions_2027(normalized: str) -> bool:
     """Текст содержит отдельное число 2027 («2027», «хочу 2027», «прогноз на 2027г»)."""
     return bool(_CODE_2027_RE.search(normalized))
+
+
+def _menu_text_cmd(normalized: str) -> str | None:
+    """Сопоставить текст с командой кнопки меню (с ведущими эмодзи или без них)."""
+    cmd = _MENU_TEXT_CMDS.get(normalized)
+    if cmd is not None:
+        return cmd
+    stripped = _LEADING_NON_WORD.sub("", normalized).strip()
+    return _MENU_TEXT_CMDS.get(stripped)
 
 
 async def handle(
@@ -86,12 +113,15 @@ async def handle(
     # (payload={"command": "start"}): перехватываем ДО _is_reset, чтобы не потерять ref.
     if "cmd" not in payload and incoming.ref:
         ref = incoming.ref.strip()
-        if _is_2027_ref(ref):
+        ref_key = ref.lower()
+        if _is_2027_ref(ref_key):
             return await forecast_2027.show(session, user, dialog, ref=ref)
-        if ref == _REF_WIDGET_NATAL:
+        if ref_key in _REF_NATAL:
             return await _start_natal(session, user, dialog, is_member)
-        if ref == _REF_WIDGET_PAIR:
+        if ref_key in _REF_PAIR:
             return await _start_pair(session, user, dialog, is_member, ref=ref)
+        if ref_key in _REF_HOROSCOPE:
+            return await _dispatch_cmd(session, user, dialog, {"cmd": "today"}, is_member)
 
     if _is_reset(normalized, payload):
         await storage.reset(session, dialog)
@@ -123,6 +153,17 @@ async def handle(
         return await _start_natal(
             session, user, dialog, is_member, first_text=rest or None
         )
+
+    if dialog.state == states.ASK_SIGN and normalized in _ASK_SIGN_CANCEL:
+        await storage.reset(session, dialog)
+        return [_greet(dialog, user)]
+
+    if dialog.state in (states.IDLE, states.ASK_SIGN):
+        menu_cmd = _menu_text_cmd(normalized)
+        if menu_cmd is not None:
+            return await _dispatch_cmd(
+                session, user, dialog, {"cmd": menu_cmd}, is_member
+            )
 
     if dialog.state == states.ASK_SIGN:
         return await menu.handle_ask_sign(session, user, dialog, incoming)

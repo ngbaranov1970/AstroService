@@ -678,6 +678,66 @@ async def pair_stats(
     )
 
 
+# --- Прогноз на 2027 в боте -------------------------------------------------
+# Четыре шага воронки по ref; не когорта, как и pair_stats: люди по времени события.
+
+_F2027_STEPS: tuple[tuple[str, str], ...] = (
+    ("Показан", events.F2027_SHOWN),
+    ("Заказ", events.F2027_ORDER_CREATED),
+    ("Оплата", events.F2027_PAID),
+    ("Отправлен", events.F2027_DELIVERED),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Forecast2027Stats:
+    titles: list[str]
+    # (ref, людей по шагам) — по убыванию первого шага.
+    rows: list[tuple[str, list[int]]]
+    # Люди по шагам без разбивки. Не сумма строк: один человек мог войти с разных ref.
+    total: list[int]
+    # Сколько из них — подарочные заказы (props.is_gift = true).
+    gifts: list[int]
+
+
+async def forecast_2027_stats(
+    session: AsyncSession,
+    *,
+    since: datetime,
+    until: datetime,
+    include_testers: bool = False,
+) -> Forecast2027Stats:
+    """Воронка «Прогноза на 2027» в боте за [since, until): люди по 4 шагам и ref."""
+    names = [name for _, name in _F2027_STEPS]
+    stmt = (
+        select(Event.name, Event.user_id, Event.props)
+        .join(User, User.id == Event.user_id)
+        .where(Event.ts >= since, Event.ts < until, Event.name.in_(names))
+    )
+    if not include_testers:
+        stmt = stmt.where(User.is_tester.is_(False))
+
+    by_ref: dict[str, list[set[int]]] = {}
+    total: list[set[int]] = [set() for _ in _F2027_STEPS]
+    gifts: list[set[int]] = [set() for _ in _F2027_STEPS]
+    for name, user_id, props in await session.execute(stmt):
+        index = names.index(name)
+        p = props or {}
+        ref = str(p.get("ref") or "—")
+        by_ref.setdefault(ref, [set() for _ in _F2027_STEPS])[index].add(user_id)
+        total[index].add(user_id)
+        if bool(p.get("is_gift")):
+            gifts[index].add(user_id)
+
+    rows = [(ref, [len(s) for s in sets]) for ref, sets in by_ref.items()]
+    return Forecast2027Stats(
+        titles=[title for title, _ in _F2027_STEPS],
+        rows=sorted(rows, key=lambda row: (-row[1][0], -sum(row[1]), row[0])),
+        total=[len(s) for s in total],
+        gifts=[len(s) for s in gifts],
+    )
+
+
 # --- Карточка человека -----------------------------------------------------
 # Связка «сообщество ↔ приложение»: VK id один и тот же в Mini App и в
 # Callback сообщества (docs/astro-context.md, «Карточка человека»).

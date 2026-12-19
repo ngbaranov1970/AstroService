@@ -514,3 +514,65 @@ async def test_manual_sign_beats_chart(
     assert await menu._resolve_sign(session, user) == "Лев"
     user.sun_sign = "Рак"
     assert await menu._resolve_sign(session, user) == "Рак"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_state", "forbidden_text"),
+    [
+        ("Подписаться", states.IDLE, texts.SIGN_BAD_DATE),
+        ("🔔 Подписаться", states.IDLE, texts.SIGN_BAD_DATE),
+        ("Отписаться", states.IDLE, texts.SIGN_BAD_DATE),
+        ("Гороскоп дня", states.IDLE, texts.SIGN_BAD_DATE),
+        ("На месяц", states.IDLE, texts.SIGN_BAD_DATE),
+        ("Натальная карта", states.NATAL_DATE, texts.SIGN_BAD_DATE),
+        ("Совместимость", states.NATAL_DATE, texts.SIGN_BAD_DATE),
+        ("Мой знак", states.ASK_SIGN, texts.SIGN_BAD_DATE),
+    ],
+)
+async def test_ask_sign_handles_menu_button_texts(
+    text: str,
+    expected_state: str,
+    forbidden_text: str,
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert patched_storage is dialog
+    user.sun_sign = "Лев"
+    dialog.state = states.ASK_SIGN
+    dialog.data = {"mode": "date"}
+
+    async def fake_letters(_session: Any, _day: Any) -> dict[str, str]:
+        return {"Лев": "Текст дня"}
+
+    async def fake_month(_session: Any, _day: Any) -> dict[str, str]:
+        return {"Лев": "Текст месяца"}
+
+    monkeypatch.setattr(menu.broadcast, "letters_for", fake_letters)
+    monkeypatch.setattr(menu.broadcast, "month_letters_for", fake_month)
+
+    replies = await _handle(session, user, _incoming(text))
+    assert dialog.state == expected_state
+    assert all(reply.text != forbidden_text for reply in replies)
+
+
+async def test_ask_sign_cancel_and_bad_date_has_menu_button(
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+) -> None:
+    assert patched_storage is dialog
+    dialog.state = states.ASK_SIGN
+    replies = await _handle(session, user, _incoming("просто какой-то текст"))
+    assert dialog.state == states.ASK_SIGN
+    assert replies[0].text == texts.SIGN_BAD_DATE
+    assert replies[0].inline is True
+    payloads = [btn.payload for row in replies[0].buttons for btn in row]
+    assert {"cmd": "menu"} in payloads
+
+    menu_replies = await _handle(session, user, _incoming("Отмена"))
+    assert dialog.state == states.IDLE
+    assert menu_replies[0].text == texts.MENU_TEXT

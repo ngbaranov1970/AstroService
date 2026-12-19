@@ -6,11 +6,13 @@ app.chatbot получает только платформенно-незави�
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from app.chatbot import router
@@ -34,6 +36,83 @@ logger = logging.getLogger(__name__)
 
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
 _BOLD = re.compile(r"\*\*(.+?)\*\*", re.DOTALL)
+
+_DEMO_ATTACHMENTS_KEY = "forecast_2027_demo"
+_DOC_CACHE_MAX = 500
+# Фото от сообщества с access_key переиспользуются между peer_id; документы —
+# по (peer_id, sha256, filename), чтобы не упереться в привязку docs.getMessagesUploadServer.
+_PHOTO_CACHE: dict[str, str] = {}
+_DOC_CACHE: dict[tuple[int, str, str], str] = {}
+
+
+@dataclass(frozen=True, slots=True)
+class _UploadResult:
+    attachment: str | None
+    doc_attached: bool
+    used_cache: bool
+    photo_keys: tuple[str, ...] = ()
+    doc_key: tuple[int, str, str] | None = None
+
+
+def clear_attachment_cache() -> None:
+    """Сбросить in-memory кеш загруженных VK-вложений (для тестов и ручной очистки)."""
+    _PHOTO_CACHE.clear()
+    _DOC_CACHE.clear()
+
+
+def _configured_demo_attachments() -> str | None:
+    """Прочитать FORECAST_2027_DEMO_ATTACHMENTS; без настроек в тестах — None."""
+    try:
+        raw = getattr(get_settings(), "forecast_2027_demo_attachments", None)
+    except Exception:  # noqa: BLE001 — изолированные юнит-тесты без .env
+        return None
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip()
+    return cleaned or None
+
+
+def _env_demo_attachments(reply: Reply) -> _UploadResult | None:
+    """Готовые вложения витрины 2027 из .env, если заданы."""
+    if reply.static_attachments_key != _DEMO_ATTACHMENTS_KEY:
+        return None
+    raw = _configured_demo_attachments()
+    if not raw:
+        return None
+    items = [item.strip() for item in raw.split(",") if item.strip()]
+    if not items:
+        return None
+    return _UploadResult(
+        attachment=",".join(items),
+        doc_attached=any(item.startswith("doc") for item in items),
+        used_cache=False,
+    )
+
+
+def _store_doc_cache(key: tuple[int, str, str], value: str) -> None:
+    if key in _DOC_CACHE:
+        _DOC_CACHE.pop(key)
+    elif len(_DOC_CACHE) >= _DOC_CACHE_MAX:
+        _DOC_CACHE.pop(next(iter(_DOC_CACHE)))
+    _DOC_CACHE[key] = value
+
+
+def _invalidate_cache(upload: _UploadResult) -> None:
+    for key in upload.photo_keys:
+        _PHOTO_CACHE.pop(key, None)
+    if upload.doc_key is not None:
+        _DOC_CACHE.pop(upload.doc_key, None)
+
+
+def _reply_text(reply: Reply, *, doc_attached: bool) -> str:
+    """Подставить fallback-текст, если PDF-образец был нужен, но не прикрепился."""
+    if (
+        reply.document is not None
+        and not doc_attached
+        and reply.fallback_text_without_doc is not None
+    ):
+        return reply.fallback_text_without_doc
+    return reply.text
 
 
 def strip_markdown(text: str) -> str:
@@ -153,38 +232,112 @@ def _split_job(outgoing: Sequence[Outgoing]) -> tuple[list[Reply], Job | None]:
 
 
 async def _upload_attachments(
-    peer_id: int, reply: Reply, user_id: int | None
-) -> str | None:
-    """Вложения для Reply (фото + документ); None — вложений нет или VK их не принял.
+    peer_id: int,
+    reply: Reply,
+    user_id: int | None,
+    *,
+    bypass_cache: bool = False,
+) -> _UploadResult:
+    """Загрузить вложения для Reply (параллельно, с кешем для статических демо-файлов).
 
     Отказ по любому вложению не роняет ответ: без прав «фотографии»/«документы»
     у ключа сообщества (ошибка 15) сообщение уходит текстом, ошибка остаётся в логе.
     """
-    attachments: list[str] = []
+    if not bypass_cache:
+        from_env = _env_demo_attachments(reply)
+        if from_env is not None:
+            return from_env
+
     images: list[bytes] = []
     if reply.image is not None:
         images.append(reply.image)
     images.extend(reply.images)
+
+    cacheable = bool(reply.static_attachments_key)
+    use_cache = cacheable and not bypass_cache
+    used_cache = False
+
+    # Слоты в исходном порядке: (kind, cache_key, cached_value_or_None).
+    slots: list[tuple[str, Any, str | None]] = []
+    tasks: list[Awaitable[str]] = []
+    task_positions: list[int] = []
+
     for image in images:
-        try:
-            attachments.append(await api.upload_message_photo(peer_id, image))
-        except api.VkError as error:
-            logger.warning(
-                "VK-бот: картинка не загрузилась user_id=%s: %s", user_id, str(error)[:120]
-            )
+        photo_key = hashlib.sha256(image).hexdigest() if cacheable else None
+        cached = _PHOTO_CACHE.get(photo_key) if (use_cache and photo_key) else None
+        idx = len(slots)
+        slots.append(("photo", photo_key, cached))
+        if cached is not None:
+            used_cache = True
+        else:
+            tasks.append(api.upload_message_photo(peer_id, image))
+            task_positions.append(idx)
+
     if reply.document is not None:
         doc = reply.document
-        try:
-            attachments.append(
-                await api.upload_message_doc(
+        doc_key = (
+            (peer_id, hashlib.sha256(doc.content).hexdigest(), doc.filename)
+            if cacheable
+            else None
+        )
+        cached = _DOC_CACHE.get(doc_key) if (use_cache and doc_key) else None
+        idx = len(slots)
+        slots.append(("doc", doc_key, cached))
+        if cached is not None:
+            used_cache = True
+        else:
+            tasks.append(
+                api.upload_message_doc(
                     peer_id, doc.content, filename=doc.filename, mime_type=doc.mime_type
                 )
             )
-        except api.VkError as error:
+            task_positions.append(idx)
+
+    results = await asyncio.gather(*tasks, return_exceptions=True) if tasks else []
+    resolved: dict[int, str | BaseException] = dict(zip(task_positions, results, strict=True))
+
+    attachments: list[str] = []
+    used_photo_keys: list[str] = []
+    used_doc_key: tuple[int, str, str] | None = None
+    doc_attached = False
+
+    for idx, (kind, key, cached) in enumerate(slots):
+        if cached is not None:
+            value: str | BaseException = cached
+        else:
+            value = resolved[idx]
+
+        if isinstance(value, api.VkError):
+            label = "картинка" if kind == "photo" else "документ"
             logger.warning(
-                "VK-бот: документ не загрузился user_id=%s: %s", user_id, str(error)[:120]
+                "VK-бот: %s не загрузилась user_id=%s: %s" if kind == "photo"
+                else "VK-бот: %s не загрузился user_id=%s: %s",
+                label,
+                user_id,
+                str(value)[:120],
             )
-    return ",".join(attachments) if attachments else None
+            continue
+        if isinstance(value, BaseException):
+            raise value
+
+        attachments.append(value)
+        if kind == "photo":
+            if cacheable and isinstance(key, str):
+                _PHOTO_CACHE[key] = value
+                used_photo_keys.append(key)
+        else:
+            doc_attached = True
+            if cacheable and isinstance(key, tuple):
+                _store_doc_cache(key, value)
+                used_doc_key = key
+
+    return _UploadResult(
+        attachment=",".join(attachments) if attachments else None,
+        doc_attached=doc_attached,
+        used_cache=used_cache,
+        photo_keys=tuple(used_photo_keys),
+        doc_key=used_doc_key,
+    )
 
 
 async def _send_replies(
@@ -197,26 +350,54 @@ async def _send_replies(
     """Отправить ответы частями; вернуть следующий номер части или -1 при отказе VK."""
     for reply in replies:
         keyboard = keyboard_json(reply)
-        parts = split_text(strip_markdown(reply.text))
-        attachment = await _upload_attachments(peer_id, reply, user_id)
-        if not parts and (attachment or keyboard):
+        upload = await _upload_attachments(peer_id, reply, user_id)
+        parts = split_text(strip_markdown(_reply_text(reply, doc_attached=upload.doc_attached)))
+        if not parts and (upload.attachment or keyboard):
             parts = [""]
-        for index, part in enumerate(parts):
+        index = 0
+        retried_fresh = False
+        while index < len(parts):
+            part = parts[index]
             # Вложения едут с первой частью, клавиатура — с последней.
-            extra = {"attachment": attachment} if attachment and index == 0 else {}
-            result = await api.send_message(
-                peer_id,
-                part,
-                random_id=_random_id(peer_id, key, part_index),
-                keyboard=keyboard if index == len(parts) - 1 else None,
-                **extra,
+            extra = (
+                {"attachment": upload.attachment}
+                if upload.attachment and index == 0
+                else {}
             )
+            try:
+                result = await api.send_message(
+                    peer_id,
+                    part,
+                    random_id=_random_id(peer_id, key, part_index),
+                    keyboard=keyboard if index == len(parts) - 1 else None,
+                    **extra,
+                )
+            except api.VkError:
+                if upload.used_cache and index == 0 and not retried_fresh:
+                    logger.warning(
+                        "VK-бот: кеш вложений отклонён, перезагружаем user_id=%s", user_id
+                    )
+                    _invalidate_cache(upload)
+                    upload = await _upload_attachments(
+                        peer_id, reply, user_id, bypass_cache=True
+                    )
+                    parts = split_text(
+                        strip_markdown(
+                            _reply_text(reply, doc_attached=upload.doc_attached)
+                        )
+                    )
+                    if not parts and (upload.attachment or keyboard):
+                        parts = [""]
+                    retried_fresh = True
+                    continue
+                raise
             if result.error_code is not None:
                 logger.warning(
                     "VK-бот: отказ отправки user_id=%s code=%s", user_id, result.error_code
                 )
                 return -1
             part_index += 1
+            index += 1
     return part_index
 
 

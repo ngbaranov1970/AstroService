@@ -35,6 +35,11 @@ REF_BROADCAST = "f2027_broadcast"
 
 DEMO_DIR = Path(__file__).resolve().parents[2] / "assets" / "forecast_2027" / "demo"
 DEMO_PDF_NAME = "Образец_Прогноз_2027_Звездочет.pdf"
+DEMO_ATTACHMENTS_KEY = "forecast_2027_demo"
+
+# Кеш прочитанных с диска демо-файлов по сигнатуре (путь, имена, mtime_ns, размеры),
+# чтобы не перечитывать ~2.7 МБ при каждом показе витрины.
+_demo_cache: tuple[Any, tuple[list[bytes], Document | None]] | None = None
 
 _GIFT_FROM_MAX = 80
 _GENDERS = {
@@ -51,12 +56,40 @@ STATES = frozenset(
 )
 
 
+def _demo_paths() -> tuple[list[Path], Path | None]:
+    """Отобрать до 3 PNG-превью и PDF-образец в DEMO_DIR."""
+    png_paths = sorted(DEMO_DIR.glob("*.png"))[:3]
+    pdf_path = DEMO_DIR / DEMO_PDF_NAME
+    if not pdf_path.is_file():
+        pdfs = sorted(DEMO_DIR.glob("*.pdf"))
+        pdf_path = pdfs[0] if pdfs else None
+    return png_paths, pdf_path if (pdf_path is not None and pdf_path.is_file()) else None
+
+
+def _file_sig(path: Path) -> tuple[str, int, int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (path.name, st.st_mtime_ns, st.st_size)
+
+
 def _load_demo_assets() -> tuple[list[bytes], Document | None]:
-    """Прочитать 3 PNG-превью и 10-стр. PDF-образец; при отсутствии файлов — пусто."""
+    """Прочитать 3 PNG-превью и 10-стр. PDF-образец с кешем по сигнатуре файлов."""
+    global _demo_cache
     if not DEMO_DIR.is_dir():
         return [], None
+
+    png_paths, pdf_path = _demo_paths()
+    png_sigs = tuple(_file_sig(p) for p in png_paths)
+    pdf_sig = _file_sig(pdf_path) if pdf_path is not None else None
+    sig = (str(DEMO_DIR.resolve()), png_sigs, pdf_sig)
+    if _demo_cache is not None and _demo_cache[0] == sig:
+        cached_images, cached_doc = _demo_cache[1]
+        return list(cached_images), cached_doc
+
     images: list[bytes] = []
-    for path in sorted(DEMO_DIR.glob("*.png"))[:3]:
+    for path in png_paths:
         try:
             raw = path.read_bytes()
         except OSError:
@@ -65,11 +98,7 @@ def _load_demo_assets() -> tuple[list[bytes], Document | None]:
             images.append(raw)
 
     doc: Document | None = None
-    pdf_path = DEMO_DIR / DEMO_PDF_NAME
-    if not pdf_path.is_file():
-        pdfs = sorted(DEMO_DIR.glob("*.pdf"))
-        pdf_path = pdfs[0] if pdfs else pdf_path
-    if pdf_path.is_file():
+    if pdf_path is not None:
         try:
             raw = pdf_path.read_bytes()
         except OSError:
@@ -78,7 +107,8 @@ def _load_demo_assets() -> tuple[list[bytes], Document | None]:
             doc = Document(
                 filename=DEMO_PDF_NAME, content=raw, mime_type="application/pdf"
             )
-    return images, doc
+    _demo_cache = (sig, (images, doc))
+    return list(images), doc
 
 
 async def show(
@@ -98,9 +128,10 @@ async def show(
 
     images, doc = _load_demo_assets()
     price = f2027_service.price_rub()
+    no_demo_text = texts.F2027_INTRO_NO_DEMO.format(price=price)
     intro = (
-        texts.F2027_INTRO if (images or doc) else texts.F2027_INTRO_NO_DEMO
-    ).format(price=price)
+        texts.F2027_INTRO.format(price=price) if doc is not None else no_demo_text
+    )
     rows = [
         [Button(texts.BTN_F2027_SELF, {"cmd": "f2027_self"}, color="positive")],
         [Button(texts.BTN_F2027_GIFT, {"cmd": "f2027_gift"}, color="primary")],
@@ -113,6 +144,8 @@ async def show(
             inline=True,
             images=images,
             document=doc,
+            static_attachments_key=DEMO_ATTACHMENTS_KEY,
+            fallback_text_without_doc=no_demo_text,
         )
     ]
 
