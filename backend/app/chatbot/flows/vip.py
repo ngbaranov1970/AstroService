@@ -42,10 +42,6 @@ async def show(session: AsyncSession, user: User) -> list[Outgoing]:
     await events.log(session, events.BOT_VIP_SHOWN, user_id=user.id)
     price = _price()
     rows = [[Button(texts.BTN_VIP_GO.format(price=price), {"cmd": "vip_go"}, color="positive")]]
-    if orders.is_for_sale(ReportType.VIP_PAIR):
-        # cmd "pair_vip" обрабатывает flows/pair.py: пара без тизера и без гейта подписки.
-        pair_price = orders.price_rub(ReportType.VIP_PAIR)
-        rows.append([Button(texts.BTN_VIP_PAIR.format(price=pair_price), {"cmd": "pair_vip"})])
     rows.append([Button(texts.BTN_MENU, {"cmd": "menu"})])
     return [
         Reply(

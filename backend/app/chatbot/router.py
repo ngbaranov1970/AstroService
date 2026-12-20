@@ -36,16 +36,21 @@ _ASK_SIGN_CANCEL = frozenset({"отмена", "назад", "выйти"})
 _LEADING_NON_WORD = re.compile(r"^[^\w]+")
 # Текстовые названия кнопок меню (в том числе если человек набрал их вручную).
 _MENU_TEXT_CMDS: dict[str, str] = {
+    "гороскопы": "horoscopes",
     "подписаться": "subscribe",
     "гороскоп по утрам": "subscribe",
     "отписаться": "unsubscribe",
+    "отписаться от рассылки": "unsubscribe",
     "гороскоп дня": "today",
     "гороскоп на сегодня": "today",
+    "на сегодня": "today",
     "на месяц": "month",
     "гороскоп на месяц": "month",
-    "натальная карта": "natal",
-    "совместимость": "pair",
+    "натальная карта": "natal_menu",
+    "совместимость": "pair_menu",
     "мой знак": "sign",
+    "сменить знак": "sign",
+    "выбрать знак": "sign",
     "карта с астрологом": "vip",
     "пара с астрологом": "pair_astrologer",
 }
@@ -267,7 +272,8 @@ async def _dispatch_cmd(
             first_text=gate.saved_text(dialog), retry=True,
         )
 
-    for flow in (natal, vip, pair, forecast_2027, menu):
+    # menu идёт первым: pair.dispatch перехватывает все прочие pair_* как PAIR_EXPIRED.
+    for flow in (menu, natal, vip, pair, forecast_2027):
         handled = await flow.dispatch(session, user, dialog, payload)
         if handled is not None:
             return handled

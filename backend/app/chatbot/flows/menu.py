@@ -18,8 +18,8 @@ from app.chatbot.types import Button, Incoming, Reply
 from app.llm.prompts import monthly_horoscope
 from app.llm.prompts.daily_horoscope import SIGN_ORDER
 from app.llm.prompts.sign_lines import SIGN_EMOJI
-from app.models import BotDialog, User
-from app.services import broadcast, content, events
+from app.models import BotDialog, ReportType, User
+from app.services import broadcast, content, events, orders
 from app.services import charts as charts_service
 from app.services import sun_sign as sun_sign_service
 from app.services import users as users_service
@@ -36,38 +36,123 @@ def knows_sign(user: User) -> bool:
 
 
 def menu_reply(user: User) -> Reply:
-    """Меню обычной клавиатурой внизу экрана.
+    """Главное меню: 4 кнопки во всю ширину в нижней клавиатуре.
 
-    Inline-копию под сообщением убрали 04.11.2026: два ряда по две кнопки
-    обрезали подписи, а внизу оставалась старая клавиатура — меню дублировалось.
-    Цена: в VK на компьютере нижняя клавиатура иногда не рисуется (02.11.2026).
+    Детали вынесены в inline-подменю (гороскопы, натальная карта, совместимость),
+    чтобы не резать длинные подписи на телефоне и не занимать пол-экрана.
     """
-    sub_label = texts.BTN_UNSUBSCRIBE if user.subscribed else texts.BTN_SUBSCRIBE
-    sub_cmd = "unsubscribe" if user.subscribed else "subscribe"
+    del user  # Сигнатура сохранена для вызывающих (router, giveaway_1000, тесты).
     return Reply(
         text=texts.MENU_TEXT,
         buttons=[
             # cmd "f2027" обрабатывает flows/forecast_2027.py — витрина с образцом PDF.
             [Button(texts.BTN_FORECAST_2027, {"cmd": "f2027"}, color="positive")],
-            [
-                Button(texts.BTN_TODAY, {"cmd": "today"}),
-                Button(texts.BTN_MONTH, {"cmd": "month"}),
-            ],
-            [
-                Button(texts.BTN_NATAL, {"cmd": "natal"}),
-                Button(texts.BTN_PAIR, {"cmd": "pair"}),
-            ],
-            [
-                Button(texts.BTN_MY_SIGN, {"cmd": "sign"}),
-                Button(sub_label, {"cmd": sub_cmd}),
-            ],
-            # cmd "vip" обрабатывает flows/vip.py — та же витрина, что под разбором карты.
-            [Button(texts.BTN_ASTROLOGER, {"cmd": "vip"}, color="primary")],
-            # cmd "pair_astrologer" — flows/pair.py: описание разбора пары и заказ без тизера.
-            [Button(texts.BTN_PAIR_ASTROLOGER, {"cmd": "pair_astrologer"}, color="primary")],
+            [Button(texts.BTN_HOROSCOPES, {"cmd": "horoscopes"})],
+            [Button(texts.BTN_NATAL, {"cmd": "natal_menu"})],
+            [Button(texts.BTN_PAIR, {"cmd": "pair_menu"})],
         ],
         inline=False,
     )
+
+
+async def _reset_keeping_last(session: AsyncSession, dialog: BotDialog) -> None:
+    """Вывести диалог из незавершённого шага, не теряя сохранённые данные рождения."""
+    if dialog.state == states.IDLE:
+        return
+    last = (dialog.data or {}).get("last")
+    next_data: dict[str, Any] = {"last": last} if isinstance(last, dict) else {}
+    await storage.save(session, dialog, state=states.IDLE, data=next_data)
+
+
+async def reply_horoscopes(session: AsyncSession, user: User) -> list[Reply]:
+    """Inline-подменю «Гороскопы»: день, месяц, знак и управление рассылкой."""
+    sign = await _resolve_sign(session, user)
+    sign_status = (
+        texts.HOROSCOPES_SIGN_KNOWN.format(sign=sign)
+        if sign
+        else texts.HOROSCOPES_SIGN_UNKNOWN
+    )
+    sub_status = texts.HOROSCOPES_SUB_ON if user.subscribed else texts.HOROSCOPES_SUB_OFF
+    sign_label = texts.BTN_CHANGE_SIGN if sign else texts.BTN_CHOOSE_SIGN
+    sub_button = (
+        Button(texts.BTN_UNSUBSCRIBE_MENU, {"cmd": "unsubscribe"})
+        if user.subscribed
+        else Button(texts.BTN_DAILY, {"cmd": "subscribe"}, color="positive")
+    )
+    return [
+        Reply(
+            text=texts.HOROSCOPES_MENU.format(
+                sign_status=sign_status, sub_status=sub_status
+            ),
+            buttons=[
+                [
+                    Button(texts.BTN_HOROSCOPE_TODAY, {"cmd": "today"}),
+                    Button(texts.BTN_HOROSCOPE_MONTH, {"cmd": "month"}),
+                ],
+                [Button(sign_label, {"cmd": "sign"})],
+                [sub_button],
+            ],
+            inline=True,
+        )
+    ]
+
+
+def reply_natal_menu() -> list[Reply]:
+    """Inline-подменю «Натальная карта»: выбор бесплатного или VIP-разбора."""
+    if orders.is_for_sale(ReportType.VIP_NATAL):
+        price = orders.price_rub(ReportType.VIP_NATAL)
+        return [
+            Reply(
+                text=texts.NATAL_MENU.format(price=price),
+                buttons=[
+                    [Button(texts.BTN_NATAL_FREE, {"cmd": "natal"})],
+                    [
+                        Button(
+                            texts.BTN_NATAL_VIP.format(price=price),
+                            {"cmd": "vip"},
+                            color="primary",
+                        )
+                    ],
+                ],
+                inline=True,
+            )
+        ]
+    return [
+        Reply(
+            text=texts.NATAL_MENU_FREE_ONLY,
+            buttons=[[Button(texts.BTN_NATAL_FREE, {"cmd": "natal"})]],
+            inline=True,
+        )
+    ]
+
+
+def reply_pair_menu() -> list[Reply]:
+    """Inline-подменю «Совместимость»: выбор бесплатного тизера или разбора с астрологом."""
+    if orders.is_for_sale(ReportType.VIP_PAIR):
+        price = orders.price_rub(ReportType.VIP_PAIR)
+        return [
+            Reply(
+                text=texts.PAIR_MENU.format(price=price),
+                buttons=[
+                    [Button(texts.BTN_PAIR_FREE, {"cmd": "pair"})],
+                    [
+                        Button(
+                            texts.BTN_PAIR_VIP.format(price=price),
+                            {"cmd": "pair_astrologer"},
+                            color="primary",
+                        )
+                    ],
+                ],
+                inline=True,
+            )
+        ]
+    return [
+        Reply(
+            text=texts.PAIR_MENU_FREE_ONLY,
+            buttons=[[Button(texts.BTN_PAIR_FREE, {"cmd": "pair"})]],
+            inline=True,
+        )
+    ]
 
 
 async def dispatch(
@@ -78,6 +163,15 @@ async def dispatch(
 ) -> list[Reply] | None:
     """Обработать cmd меню/знака. None — команда не из этого flow."""
     cmd = str(payload.get("cmd", ""))
+    if cmd == "horoscopes":
+        await _reset_keeping_last(session, dialog)
+        return await reply_horoscopes(session, user)
+    if cmd == "natal_menu":
+        await _reset_keeping_last(session, dialog)
+        return reply_natal_menu()
+    if cmd == "pair_menu":
+        await _reset_keeping_last(session, dialog)
+        return reply_pair_menu()
     if cmd == "sign":
         return await start_ask_sign(session, user, dialog)
     if cmd == "set_sign":

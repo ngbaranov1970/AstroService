@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.chatbot import router, states, texts
 from app.chatbot.flows import menu
 from app.chatbot.types import Incoming, Reply
-from app.models import User
-from app.services import events
+from app.models import ReportType, User
+from app.services import events, orders
 
 
 @dataclass
@@ -489,18 +489,128 @@ async def test_set_sign_subscribed_omits_daily_button(
 
 
 def test_menu_is_bottom_keyboard(user: FakeUser) -> None:
-    # Inline-копия под сообщением дублировала нижнюю клавиатуру (04.11.2026).
+    # 4 ряда по одной кнопке во всю ширину — подписи не режутся на телефоне.
     reply = menu.menu_reply(user)
     assert reply.inline is False
-    assert [(b.label, b.payload) for b in reply.buttons[0]] == [
-        (texts.BTN_FORECAST_2027, {"cmd": "f2027"})
+    assert [[(b.label, b.payload, b.color) for b in row] for row in reply.buttons] == [
+        [(texts.BTN_FORECAST_2027, {"cmd": "f2027"}, "positive")],
+        [(texts.BTN_HOROSCOPES, {"cmd": "horoscopes"}, "secondary")],
+        [(texts.BTN_NATAL, {"cmd": "natal_menu"}, "secondary")],
+        [(texts.BTN_PAIR, {"cmd": "pair_menu"}, "secondary")],
     ]
-    assert [button.label for button in reply.buttons[1]] == [texts.BTN_TODAY, texts.BTN_MONTH]
-    # Карта и пара с астрологом — каждая отдельной строкой на всю ширину.
-    assert [[(b.label, b.payload) for b in row] for row in reply.buttons[-2:]] == [
-        [(texts.BTN_ASTROLOGER, {"cmd": "vip"})],
-        [(texts.BTN_PAIR_ASTROLOGER, {"cmd": "pair_astrologer"})],
+
+
+async def test_horoscopes_submenu_without_sign_and_unsubscribed(
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+) -> None:
+    assert patched_storage is dialog
+    [reply] = await _handle(session, user, _incoming("", payload={"cmd": "horoscopes"}))
+    assert reply.inline is True
+    assert texts.HOROSCOPES_SIGN_UNKNOWN in reply.text
+    assert texts.HOROSCOPES_SUB_OFF in reply.text
+    assert [[(b.label, b.payload, b.color) for b in row] for row in reply.buttons] == [
+        [
+            (texts.BTN_HOROSCOPE_TODAY, {"cmd": "today"}, "secondary"),
+            (texts.BTN_HOROSCOPE_MONTH, {"cmd": "month"}, "secondary"),
+        ],
+        [(texts.BTN_CHOOSE_SIGN, {"cmd": "sign"}, "secondary")],
+        [(texts.BTN_DAILY, {"cmd": "subscribe"}, "positive")],
     ]
+
+
+async def test_horoscopes_submenu_with_sign_and_subscribed(
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+) -> None:
+    assert patched_storage is dialog
+    user.sun_sign = "Лев"
+    user.subscribed = True
+    [reply] = await _handle(session, user, _incoming("", payload={"cmd": "horoscopes"}))
+    assert reply.inline is True
+    assert texts.HOROSCOPES_SIGN_KNOWN.format(sign="Лев") in reply.text
+    assert texts.HOROSCOPES_SUB_ON in reply.text
+    assert [[(b.label, b.payload) for b in row] for row in reply.buttons] == [
+        [
+            (texts.BTN_HOROSCOPE_TODAY, {"cmd": "today"}),
+            (texts.BTN_HOROSCOPE_MONTH, {"cmd": "month"}),
+        ],
+        [(texts.BTN_CHANGE_SIGN, {"cmd": "sign"})],
+        [(texts.BTN_UNSUBSCRIBE_MENU, {"cmd": "unsubscribe"})],
+    ]
+
+
+async def test_natal_submenu_shows_free_and_vip_with_price(
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert patched_storage is dialog
+    price = orders.price_rub(ReportType.VIP_NATAL)
+    [reply] = await _handle(session, user, _incoming("", payload={"cmd": "natal_menu"}))
+    assert reply.inline is True
+    assert str(price) in reply.text
+    assert [[(b.label, b.payload, b.color) for b in row] for row in reply.buttons] == [
+        [(texts.BTN_NATAL_FREE, {"cmd": "natal"}, "secondary")],
+        [(texts.BTN_NATAL_VIP.format(price=price), {"cmd": "vip"}, "primary")],
+    ]
+
+    monkeypatch.setattr(menu.orders, "is_for_sale", lambda _rt: False)
+    [free_only] = await _handle(session, user, _incoming("", payload={"cmd": "natal_menu"}))
+    assert free_only.text == texts.NATAL_MENU_FREE_ONLY
+    assert [[(b.label, b.payload) for b in row] for row in free_only.buttons] == [
+        [(texts.BTN_NATAL_FREE, {"cmd": "natal"})],
+    ]
+
+
+async def test_pair_submenu_shows_free_and_vip_with_price(
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert patched_storage is dialog
+    price = orders.price_rub(ReportType.VIP_PAIR)
+    [reply] = await _handle(session, user, _incoming("", payload={"cmd": "pair_menu"}))
+    assert reply.inline is True
+    assert str(price) in reply.text
+    assert [[(b.label, b.payload, b.color) for b in row] for row in reply.buttons] == [
+        [(texts.BTN_PAIR_FREE, {"cmd": "pair"}, "secondary")],
+        [(texts.BTN_PAIR_VIP.format(price=price), {"cmd": "pair_astrologer"}, "primary")],
+    ]
+
+    monkeypatch.setattr(menu.orders, "is_for_sale", lambda _rt: False)
+    [free_only] = await _handle(session, user, _incoming("", payload={"cmd": "pair_menu"}))
+    assert free_only.text == texts.PAIR_MENU_FREE_ONLY
+    assert [[(b.label, b.payload) for b in row] for row in free_only.buttons] == [
+        [(texts.BTN_PAIR_FREE, {"cmd": "pair"})],
+    ]
+
+
+@pytest.mark.parametrize("cmd", ["horoscopes", "natal_menu", "pair_menu"])
+async def test_submenu_resets_stuck_state_keeping_last(
+    cmd: str,
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+) -> None:
+    assert patched_storage is dialog
+    last = {"date": "1990-05-11", "time_known": False, "place": {"label": "Москва, RU"}}
+    dialog.state = states.NATAL_DATE
+    dialog.data = {"last": last, "draft": 1}
+
+    await _handle(session, user, _incoming("", payload={"cmd": cmd}))
+
+    assert dialog.state == states.IDLE
+    assert dialog.data == {"last": last}
 
 
 async def test_manual_sign_beats_chart(
@@ -524,8 +634,9 @@ async def test_manual_sign_beats_chart(
         ("Отписаться", states.IDLE, texts.SIGN_BAD_DATE),
         ("Гороскоп дня", states.IDLE, texts.SIGN_BAD_DATE),
         ("На месяц", states.IDLE, texts.SIGN_BAD_DATE),
-        ("Натальная карта", states.NATAL_DATE, texts.SIGN_BAD_DATE),
-        ("Совместимость", states.NATAL_DATE, texts.SIGN_BAD_DATE),
+        ("Гороскопы", states.IDLE, texts.SIGN_BAD_DATE),
+        ("Натальная карта", states.IDLE, texts.SIGN_BAD_DATE),
+        ("Совместимость", states.IDLE, texts.SIGN_BAD_DATE),
         ("Мой знак", states.ASK_SIGN, texts.SIGN_BAD_DATE),
     ],
 )
