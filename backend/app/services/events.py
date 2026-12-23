@@ -212,6 +212,9 @@ BOT_MONTH_SHOWN = "bot_month_shown"
 # В props post_id и code.
 BOT_COMMENT_TO_DM = "bot_comment_to_dm"
 
+# КАРТА/ПАРА/2027 в комментарии — бот ответил ссылкой в ветке под постом.
+BOT_COMMENT_REPLIED = "bot_comment_replied"
+
 # КАРТА/ПАРА/2027 в комментарии, писать нельзя — владельцу ушло уведомление.
 # В props post_id и code; по паре user_id + post_id второе не шлём.
 BOT_COMMENT_NO_DM = "bot_comment_no_dm"

@@ -544,6 +544,7 @@ _BOT_COLUMNS: tuple[_BotColumn, ...] = (
         only_with=events.BOT_VIP_SHOWN,
     ),
     _BotColumn("Комментарий → личка", events.BOT_COMMENT_TO_DM),
+    _BotColumn("Ответ под постом", events.BOT_COMMENT_REPLIED),
     _BotColumn("Комментарий → владельцу", events.BOT_COMMENT_NO_DM),
 )
 

@@ -397,8 +397,8 @@ def test_sign_lines_render_po_obrazcu() -> None:
     assert lines[0] == sign_lines.TITLE
     assert lines[1] == "♈ Овен — фраза про Овен."
     assert lines[12] == "♓ Рыбы — фраза про Рыбы."
-    assert lines[13] == "🔔 Подпишись, чтобы завтра не пропустить свой гороскоп"
-    assert lines[14] == "👉 vk.ru/astrozvezdochet"
+    assert lines[13] == ""
+    assert lines[14] == promo.SIGN_LINES_FOOTER
     assert len(lines) == 15
 
 

@@ -160,6 +160,10 @@ class Settings(BaseSettings):
     # ошибку 15, а не откажет на нашей стороне.
     vk_group_secure_key: SecretStr | None = None
 
+    # Ключ с правом wall для ответов в комментариях от имени сообщества;
+    # если не задан, используется vk_group_secure_key.
+    vk_wall_token: SecretStr | None = None
+
     # Секретный ключ Callback API из настроек сервера в кабинете сообщества.
     # VK кладёт его в поле `secret` каждого события, мы сверяем и молча
     # отбрасываем чужое: адрес /vk/callback открыт всему интернету, подписи
@@ -219,6 +223,7 @@ class Settings(BaseSettings):
         "vk_id_client_id",
         "vk_group_id",
         "vk_group_secure_key",
+        "vk_wall_token",
         "vk_callback_secret",
         "vk_callback_confirmation",
         "session_secret",

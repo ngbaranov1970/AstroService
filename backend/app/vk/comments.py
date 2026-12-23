@@ -1,8 +1,9 @@
-"""Кодовые слова КАРТА / ПАРА в комментариях под постами сообщества.
+"""Кодовые слова КАРТА / ПАРА / 2027 в комментариях под постами сообщества.
 
-Под постом бот не отвечает никогда: ключ сообщества не даёт wall.createComment
-(ошибка 15, docs/vk-bot-plan.md, задача 10). Писать человеку можно — сценарий
-ядра уходит в личку; нельзя — уведомление владельцу со ссылкой на комментарий.
+Если писать человеку в личку можно — сценарий ядра уходит в личку, а под постом
+остаётся короткая отбивка. Если личка закрыта — бот отвечает ссылкой на старт
+сценария в ветку комментария (через wall.createComment), а при отказе API стены
+падает обратно в уведомление владельцу.
 Зовёт vk_callback.py фоновой задачей, ядро получает обычный Incoming.
 """
 
@@ -12,13 +13,14 @@ import logging
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chatbot import router
 from app.chatbot.types import Incoming, Reply
 from app.config import get_settings
 from app.db import get_sessionmaker
-from app.models import Event, Platform, User
+from app.models import BotCommentReply, Event, Platform, User
 from app.services import events, users
 from app.vk import api
 from app.vk import bot as vk_bot
@@ -32,6 +34,28 @@ OWNER_TEXT = (
     "💬 {name} написал(а) {code} под постом, а писать в личку нельзя — "
     "разрешения нет.\nОтветить вручную: {link}"
 )
+
+_WALL_REPLY_LINK: dict[str, str] = {
+    "2027": (
+        "держи ссылку на личный путеводитель 2027 "
+        "(нажми «Начать», сразу пришлём бесплатный 10-страничный пример): "
+        "vk.me/astrozvezdochet?ref=comment_2027"
+    ),
+    "КАРТА": (
+        "держи ссылку на бесплатный расчёт натальной карты "
+        "(нажми «Начать»): vk.me/astrozvezdochet?ref=comment_natal"
+    ),
+    "ПАРА": (
+        "держи ссылку на бесплатный расчёт совместимости "
+        "(нажми «Начать»): vk.me/astrozvezdochet?ref=comment_pair"
+    ),
+}
+
+_WALL_REPLY_DM: dict[str, str] = {
+    "2027": "уже отправили пример путеводителя на 2027 год в личные сообщения — загляни в диалог.",
+    "КАРТА": "уже написали в личные сообщения для расчёта натальной карты — загляни в диалог.",
+    "ПАРА": "уже написали в личные сообщения для расчёта совместимости — загляни в диалог.",
+}
 
 
 def code_word(text: str) -> str | None:
@@ -88,6 +112,75 @@ def can_message(user: User) -> bool:
     return user.vk_messages_allowed_at is not None and user.bot_blocked_at is None
 
 
+def _first_name(user: User) -> str | None:
+    """Первое слово имени пользователя без спецсимволов разметки упоминаний VK."""
+    raw = (user.platform_username or "").strip()
+    if not raw:
+        return None
+    cleaned = raw.split()[0].replace("[", "").replace("]", "").replace("|", "").strip()
+    return cleaned or None
+
+
+def _mention_prefix(from_id: int, user: User) -> tuple[str, bool]:
+    """Префикс обращения в ветке VK и признак строчной первой буквы следом."""
+    first = _first_name(user)
+    if first:
+        return f"[id{from_id}|{first}], ", True
+    return "", False
+
+
+def wall_reply_text(from_id: int, user: User, code: str, *, sent_to_dm: bool) -> str:
+    """Текст ответа в ветку комментария со ссылкой на бота или отбивкой про личку."""
+    templates = _WALL_REPLY_DM if sent_to_dm else _WALL_REPLY_LINK
+    body = templates[code]
+    prefix, has_prefix = _mention_prefix(from_id, user)
+    if not has_prefix:
+        body = body[0].upper() + body[1:]
+    return f"{prefix}{body}"
+
+
+async def _already_replied_on_wall(session: AsyncSession, user_id: int, post_id: int) -> bool:
+    """Отвечали ли уже этому пользователю под этим постом на стене."""
+    stmt = (
+        select(BotCommentReply.user_id)
+        .where(
+            BotCommentReply.user_id == user_id,
+            BotCommentReply.post_id == post_id,
+        )
+        .limit(1)
+    )
+    return await session.scalar(stmt) is not None
+
+
+async def _mark_replied_on_wall(session: AsyncSession, user_id: int, post_id: int) -> None:
+    """Зафиксировать ответ под постом (ON CONFLICT DO NOTHING)."""
+    stmt = (
+        pg_insert(BotCommentReply)
+        .values(user_id=user_id, post_id=post_id)
+        .on_conflict_do_nothing(index_elements=["user_id", "post_id"])
+    )
+    await session.execute(stmt)
+
+
+async def _reply_on_wall(post_id: int, comment_id: int, text: str, key: str) -> bool:
+    """Ответить в ветку комментария; False при отказе VK API (лог без ПДн)."""
+    try:
+        await api.create_wall_comment(
+            post_id,
+            text,
+            reply_to_comment=comment_id,
+            guid=key,
+        )
+    except api.VkError as err:
+        logger.warning(
+            "VK-комментарий: ответ на стене не ушёл post_id=%s: %s",
+            post_id,
+            str(err)[:120],
+        )
+        return False
+    return True
+
+
 async def _owner_notified(session: AsyncSession, user_id: int, post_id: int) -> bool:
     """Уведомление про этого человека под этим постом уже уходило."""
     stmt = (
@@ -108,7 +201,8 @@ async def process_comment(obj: dict[str, Any]) -> None:
     if comment is None:
         return
     from_id, post_id, code = comment["from_id"], comment["post_id"], comment["code"]
-    key = f"c{comment['comment_id']}"
+    comment_id = comment["comment_id"]
+    key = f"c{comment_id}"
     user_id = None
     try:
         async with get_sessionmaker()() as session:
@@ -121,6 +215,7 @@ async def process_comment(obj: dict[str, Any]) -> None:
             user_id = user.id
 
             if can_message(user):
+                await users.fill_vk_name(user)
                 # ref — откуда вход: по нему воронка отличает пост от слова в личке.
                 comment_ref = (
                     "pair_post"
@@ -142,12 +237,35 @@ async def process_comment(obj: dict[str, Any]) -> None:
                 await session.commit()
                 logger.info("VK-комментарий: user_id=%s post_id=%s %s → личка", user_id, post_id, code)
                 await vk_bot.deliver(from_id, key, [Reply(text=TO_DM_TEXT), *outgoing], user_id)
+
+                if not await _already_replied_on_wall(session, user.id, post_id):
+                    wall_text = wall_reply_text(from_id, user, code, sent_to_dm=True)
+                    if await _reply_on_wall(post_id, comment_id, wall_text, f"{key}_dm"):
+                        await _mark_replied_on_wall(session, user.id, post_id)
+                        await session.commit()
+                return
+
+            if await _already_replied_on_wall(session, user.id, post_id):
+                return
+            await users.fill_vk_name(user)
+            wall_text = wall_reply_text(from_id, user, code, sent_to_dm=False)
+            if await _reply_on_wall(post_id, comment_id, wall_text, key):
+                await _mark_replied_on_wall(session, user.id, post_id)
+                await events.log(
+                    session, events.BOT_COMMENT_REPLIED, user_id=user.id, post_id=post_id, code=code
+                )
+                await session.commit()
+                logger.info(
+                    "VK-комментарий: user_id=%s post_id=%s %s → ответ под постом",
+                    user_id,
+                    post_id,
+                    code,
+                )
                 return
 
             if await _owner_notified(session, user.id, post_id):
                 return
-            await users.fill_vk_name(user)
-            if await _notify_owner(user, code, post_id, comment["comment_id"], key):
+            if await _notify_owner(user, code, post_id, comment_id, key):
                 await events.log(
                     session, events.BOT_COMMENT_NO_DM, user_id=user.id, post_id=post_id, code=code
                 )

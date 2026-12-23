@@ -95,17 +95,21 @@ def flow(monkeypatch, settings):
     monkeypatch.setattr(comments.users, "fill_vk_name", AsyncMock())
     monkeypatch.setattr(comments.router, "handle", AsyncMock(return_value=[Reply("Дата?")]))
     monkeypatch.setattr(comments.vk_bot, "deliver", AsyncMock())
+    monkeypatch.setattr(comments, "_already_replied_on_wall", AsyncMock(return_value=False))
+    monkeypatch.setattr(comments, "_mark_replied_on_wall", AsyncMock())
     monkeypatch.setattr(comments, "_owner_notified", AsyncMock(return_value=False))
+    wall_reply = AsyncMock(return_value=1001)
+    monkeypatch.setattr(comments.api, "create_wall_comment", wall_reply)
     send = AsyncMock(return_value=api.SendResult(user_id=1, message_id=5))
     monkeypatch.setattr(comments.api, "send_message", send)
-    return SimpleNamespace(session=session, user=user, send=send)
+    return SimpleNamespace(session=session, user=user, send=send, wall_reply=wall_reply)
 
 
 def names(session):
     return [event.name for event in session.added]
 
 
-async def test_allowed_user_gets_dm(flow):
+async def test_allowed_user_gets_dm_and_wall_note(flow):
     flow.user.vk_messages_allowed_at = datetime.now(UTC)
     await comments.process_comment(comment())
 
@@ -116,19 +120,66 @@ async def test_allowed_user_gets_dm(flow):
     )
     assert names(flow.session) == [events.BOT_COMMENT_TO_DM]
     assert flow.session.added[0].props == {"post_id": 31, "code": "КАРТА"}
+    flow.wall_reply.assert_awaited_once()
+    assert flow.wall_reply.await_args.args[0] == 31
+    assert "[id100|Анна], уже написали в личные сообщения" in flow.wall_reply.await_args.args[1]
+    assert flow.wall_reply.await_args.kwargs["reply_to_comment"] == 900
+    comments._mark_replied_on_wall.assert_awaited_once_with(flow.session, 7, 31)
     flow.send.assert_not_awaited()
     assert comments.users.get_or_create.await_args.kwargs["subscribed"] is False
 
 
-async def test_blocked_user_goes_to_owner(flow):
+@pytest.mark.parametrize(
+    ("text", "code", "ref"),
+    [
+        ("2027", "2027", "comment_2027"),
+        ("хочу 2027", "2027", "comment_2027"),
+        ("КАРТА", "КАРТА", "comment_natal"),
+        ("пара", "ПАРА", "comment_pair"),
+    ],
+)
+async def test_not_allowed_user_gets_wall_reply_with_link(flow, text, code, ref):
+    await comments.process_comment(comment(text=text))
+
+    comments.router.handle.assert_not_awaited()
+    flow.send.assert_not_awaited()
+    flow.wall_reply.assert_awaited_once()
+    post_id, reply_text = flow.wall_reply.await_args.args
+    assert post_id == 31
+    assert f"vk.me/astrozvezdochet?ref={ref}" in reply_text
+    assert reply_text.startswith("[id100|Анна], держи ссылку")
+    assert flow.wall_reply.await_args.kwargs["reply_to_comment"] == 900
+    comments._mark_replied_on_wall.assert_awaited_once_with(flow.session, 7, 31)
+    assert names(flow.session) == [events.BOT_COMMENT_REPLIED]
+    assert flow.session.added[0].props == {"post_id": 31, "code": code}
+
+
+async def test_not_allowed_user_without_name_gets_capitalized_reply(flow):
+    flow.user.platform_username = None
+    await comments.process_comment(comment(text="2027"))
+    _, reply_text = flow.wall_reply.await_args.args
+    assert reply_text.startswith("Держи ссылку на личный путеводитель 2027")
+
+
+async def test_already_replied_on_wall_skips_repeat(flow):
+    comments._already_replied_on_wall.return_value = True
+    await comments.process_comment(comment(text="2027"))
+    flow.wall_reply.assert_not_awaited()
+    flow.send.assert_not_awaited()
+    assert names(flow.session) == []
+
+
+async def test_blocked_user_falls_back_to_owner_when_wall_fails(flow):
     flow.user.vk_messages_allowed_at = datetime.now(UTC)
     flow.user.bot_blocked_at = datetime.now(UTC)
+    flow.wall_reply.side_effect = api.VkError("error 15")
     await comments.process_comment(comment())
     comments.vk_bot.deliver.assert_not_awaited()
     flow.send.assert_awaited_once()
 
 
-async def test_not_allowed_notifies_owner_once(flow):
+async def test_not_allowed_wall_error_notifies_owner_once(flow):
+    flow.wall_reply.side_effect = api.VkError("error 15")
     await comments.process_comment(comment(text="пара"))
 
     comments.router.handle.assert_not_awaited()
@@ -142,6 +193,7 @@ async def test_not_allowed_notifies_owner_once(flow):
 
 
 async def test_already_notified_is_silent(flow):
+    flow.wall_reply.side_effect = api.VkError("error 15")
     comments._owner_notified.return_value = True
     await comments.process_comment(comment())
     flow.send.assert_not_awaited()
@@ -149,6 +201,7 @@ async def test_already_notified_is_silent(flow):
 
 
 async def test_owner_refusal_is_not_counted(flow):
+    flow.wall_reply.side_effect = api.VkError("error 15")
     flow.send.return_value = api.SendResult(user_id=1, error_code=901)
     await comments.process_comment(comment())
     assert names(flow.session) == []

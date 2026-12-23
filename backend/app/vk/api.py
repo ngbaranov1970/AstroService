@@ -128,11 +128,29 @@ def _client() -> httpx.AsyncClient:
     )
 
 
+@lru_cache(maxsize=1)
+def _wall_client() -> httpx.AsyncClient:
+    """Клиент VK API с ключом для стены (VK_WALL_TOKEN или VK_GROUP_SECURE_KEY)."""
+    settings = get_settings()
+    token = settings.vk_wall_token or settings.vk_group_secure_key
+    if token is None:
+        raise VkError("Стена выключена: в .env нет VK_WALL_TOKEN / VK_GROUP_SECURE_KEY")
+    return httpx.AsyncClient(
+        base_url=BASE_URL,
+        timeout=TIMEOUT,
+        params={"v": API_VERSION},
+        headers={"Authorization": f"Bearer {token.get_secret_value()}"},
+    )
+
+
 async def close_client() -> None:
     """Закрыть соединения на shutdown приложения (lifespan FastAPI)."""
     if _client.cache_info().currsize:
         await _client().aclose()
         _client.cache_clear()
+    if _wall_client.cache_info().currsize:
+        await _wall_client().aclose()
+        _wall_client.cache_clear()
 
 
 async def send_message(
@@ -441,17 +459,50 @@ async def resolve_screen_name(screen_name: str) -> int | None:
     return int(object_id) if isinstance(object_id, int) else None
 
 
-async def _request(method: str, data: dict[str, Any]) -> Any:
+async def create_wall_comment(
+    post_id: int,
+    text: str,
+    *,
+    reply_to_comment: int | None = None,
+    guid: str | None = None,
+) -> int:
+    """Ответить от имени сообщества под постом стены; вернуть comment_id."""
+    group_id = get_settings().vk_group_id
+    if group_id is None:
+        raise VkError("VK wall.createComment: не задан VK_GROUP_ID")
+    data: dict[str, Any] = {
+        "owner_id": -group_id,
+        "post_id": post_id,
+        "from_group": 1,
+        "message": text,
+    }
+    if reply_to_comment is not None:
+        data["reply_to_comment"] = reply_to_comment
+    if guid:
+        data["guid"] = guid
+    payload = await _request("wall.createComment", data, client=_wall_client())
+    if isinstance(payload, dict) and isinstance(payload.get("comment_id"), int):
+        return int(payload["comment_id"])
+    return 0
+
+
+async def _request(
+    method: str,
+    data: dict[str, Any],
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> Any:
     """Вызвать метод API и вернуть содержимое поля response.
 
     Повторяет попытку на сетевом сбое, 5xx и коде 6 («слишком много
     запросов в секунду») — на всём, что зависит от момента, а не от того,
     что мы просим. Бросает VkError, когда попытки кончились.
     """
+    http = client or _client()
     last_error: str = ""
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            resp = await _client().post(method, data=data)
+            resp = await http.post(method, data=data)
         except httpx.HTTPError as e:
             # Текст httpx содержит адрес, но не тело запроса — ключа в нём нет.
             last_error = f"сеть: {e}"

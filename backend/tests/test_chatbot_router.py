@@ -386,7 +386,7 @@ async def test_widget_pair_ref_starts_pair_and_respects_gate(
     assert dialog.data["pair"]["ref"] == "widget_pair"
 
 
-@pytest.mark.parametrize("ref", ["menu_natal", "MENU_NATAL"])
+@pytest.mark.parametrize("ref", ["menu_natal", "MENU_NATAL", "comment_natal"])
 async def test_menu_natal_ref_starts_natal_and_respects_gate(
     ref: str,
     session: FakeSession,
@@ -412,7 +412,9 @@ async def test_menu_natal_ref_starts_natal_and_respects_gate(
     assert dialog.state == states.NATAL_DATE
 
 
+@pytest.mark.parametrize("ref", ["menu_pair", "comment_pair"])
 async def test_menu_pair_ref_starts_pair_and_respects_gate(
+    ref: str,
     session: FakeSession,
     user: FakeUser,
     dialog: FakeDialog,
@@ -421,7 +423,7 @@ async def test_menu_pair_ref_starts_pair_and_respects_gate(
     [gate_reply] = await _gated(
         session,
         user,
-        _incoming("Начать", payload={"command": "start"}, ref="menu_pair"),
+        _incoming("Начать", payload={"command": "start"}, ref=ref),
         _member(False),
     )
     assert gate_reply.text == texts.GATE_PAIR
@@ -429,11 +431,27 @@ async def test_menu_pair_ref_starts_pair_and_respects_gate(
     [pair_reply] = await _gated(
         session,
         user,
-        _incoming("Начать", payload={"command": "start"}, ref="menu_pair"),
+        _incoming("Начать", payload={"command": "start"}, ref=ref),
         _member(True),
     )
     assert pair_reply.text == texts.PAIR_ASK_SELF
-    assert dialog.data["pair"]["ref"] == "menu_pair"
+    assert dialog.data["pair"]["ref"] == ref
+
+
+async def test_comment_2027_ref_starts_forecast_2027(
+    session: FakeSession,
+    user: FakeUser,
+    dialog: FakeDialog,
+    patched_storage: FakeDialog,
+) -> None:
+    assert patched_storage is dialog
+    replies = await _handle(
+        session,
+        user,
+        _incoming("Начать", payload={"command": "start"}, ref="comment_2027"),
+    )
+    assert dialog.data["f2027_ref"] == "comment_2027"
+    assert "2027" in replies[0].text
 
 
 async def test_menu_horoscope_ref_opens_today_or_sign(
