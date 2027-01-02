@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -53,6 +54,8 @@ UPLOAD_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
 
 # Сколько раз повторяем вызов, сорвавшийся целиком.
 MAX_ATTEMPTS = 3
+# Сколько раз повторяем полный цикл загрузки (новый upload_url на каждой попытке).
+UPLOAD_MAX_ATTEMPTS = 3
 
 # Больше тысячи идентификаторов users.get за вызов не принимает.
 MAX_USERS_GET = 1000
@@ -76,9 +79,13 @@ ERROR_BLACKLISTED = 900
 # момент — верный путь к блокировке сообщества.
 ERROR_SPAM_LIMIT = 984
 
-# Слишком много запросов в секунду. Единственный код, на котором есть смысл
-# повторять: он про темп, а не про содержание.
+# Временные коды VK API, на которых есть смысл повторить запрос:
+# 1 — неизвестная ошибка, 6 — слишком много запросов, 10 — внутренняя ошибка сервера.
+ERROR_UNKNOWN = 1
 ERROR_TOO_MANY = 6
+ERROR_INTERNAL = 10
+ERROR_ACCESS_DENIED = 15
+RETRYABLE_ERRORS = frozenset({ERROR_UNKNOWN, ERROR_TOO_MANY, ERROR_INTERNAL})
 
 # Коды, означающие «этому человеку не доставить, пока он сам чего-то не
 # изменит». Отдельно от 901: тот про НАШЕ разрешение, которое возвращается
@@ -89,6 +96,14 @@ UNDELIVERABLE = frozenset({ERROR_BLACKLISTED, ERROR_PRIVACY})
 
 class VkError(RuntimeError):
     """Вызов не состоялся целиком: сеть, 5xx, негодный ключ сообщества."""
+
+    def __init__(self, message: str, *, code: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class _RetryableUploadError(VkError):
+    """Временный сбой загрузки файла: повтор запрашивает свежий upload_url."""
 
 
 @dataclass(slots=True)
@@ -245,74 +260,113 @@ async def _send_chunk(
     return results
 
 
+def _detect_image_meta(image: bytes) -> tuple[str, str]:
+    """Определить имя файла и MIME-тип по сигнатуре байтов (JPEG или PNG)."""
+    if image.startswith(b"\xff\xd8"):
+        return "card.jpg", "image/jpeg"
+    return "card.png", "image/png"
+
+
+def _upload_error_detail(uploaded: dict[str, Any]) -> str:
+    """Короткая причина отказа upload-сервера из JSON-ответа (без ПДн)."""
+    parts = [
+        str(uploaded[key]).strip()
+        for key in ("error", "error_descr")
+        if uploaded.get(key) not in (None, "")
+    ]
+    return ": ".join(parts)[:120]
+
+
 async def _post_upload(
     upload_url: str, *, files: dict[str, Any], label: str
 ) -> dict[str, Any]:
-    """POST файла на upload-сервер VK с повторами при временных сбоях сети/5xx."""
-    last_error = ""
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    """Один POST файла на upload-сервер VK; при временном сбое бросает _RetryableUploadError."""
+    try:
+        # Отдельный клиент: адрес загрузки — чужой хост, ключ сообщества ему не шлём.
+        async with httpx.AsyncClient(timeout=UPLOAD_TIMEOUT) as client:
+            resp = await client.post(upload_url, files=files)
+    except httpx.HTTPError as e:
+        raise _RetryableUploadError(f"VK: загрузка {label} не удалась: сеть: {type(e).__name__}") from e
+
+    status_code = getattr(resp, "status_code", 200)
+    if status_code >= 500:
+        raise _RetryableUploadError(f"VK: загрузка {label} не удалась: HTTP {status_code}")
+
+    try:
+        uploaded = resp.json()
+    except ValueError as e:
+        raise _RetryableUploadError(f"VK: загрузка {label} не удалась: не JSON: {e}") from e
+
+    if not isinstance(uploaded, dict):
+        raise _RetryableUploadError(f"VK: сервер загрузки вернул неожиданный ответ ({label})")
+    return uploaded
+
+
+async def _retry_upload(label: str, operation: Callable[[], Awaitable[str]]) -> str:
+    """Повторить полный цикл загрузки (со свежим upload_url) до UPLOAD_MAX_ATTEMPTS раз."""
+    for attempt in range(1, UPLOAD_MAX_ATTEMPTS + 1):
         try:
-            # Отдельный клиент: адрес загрузки — чужой хост, ключ сообщества ему не шлём.
-            async with httpx.AsyncClient(timeout=UPLOAD_TIMEOUT) as client:
-                resp = await client.post(upload_url, files=files)
-        except httpx.HTTPError as e:
-            last_error = f"сеть: {type(e).__name__}"
-        else:
-            status_code = getattr(resp, "status_code", 200)
-            if status_code >= 500:
-                last_error = f"HTTP {status_code}"
-            else:
-                try:
-                    uploaded = resp.json()
-                except ValueError as e:
-                    last_error = f"не JSON: {e}"
-                else:
-                    if isinstance(uploaded, dict):
-                        return uploaded
-                    raise VkError(f"VK: сервер загрузки вернул неожиданный ответ ({label})")
+            return await operation()
+        except _RetryableUploadError as e:
+            last_error: VkError = e
+        except VkError as e:
+            # code=15 (нет прав) и любые постоянные коды повторять бессмысленно.
+            if e.code is None or e.code not in RETRYABLE_ERRORS:
+                raise
+            last_error = e
 
-        if attempt < MAX_ATTEMPTS:
-            logger.warning(
-                "VK upload (%s): попытка %s не удалась (%s)", label, attempt, last_error
-            )
-            await asyncio.sleep(0.5 * 2 ** (attempt - 1))
+        if attempt >= UPLOAD_MAX_ATTEMPTS:
+            raise last_error
+        logger.warning("VK upload (%s): попытка %s не удалась (%s)", label, attempt, last_error)
+        await asyncio.sleep(0.5 * 2 ** (attempt - 1))
 
-    raise VkError(f"VK: загрузка {label} не удалась: {last_error}")
+    raise VkError(f"VK: загрузка {label} не удалась")
 
 
 async def upload_message_photo(peer_id: int, image: bytes) -> str:
-    """Загрузить PNG для сообщения в этот диалог; вернуть строку вложения.
+    """Загрузить JPEG/PNG для сообщения в этот диалог; вернуть строку вложения.
 
     Три вызова: адрес загрузки → файл → сохранение. Ключу сообщества нужно
-    право «фотографии»; без него VK отвечает ошибкой 15 — это VkError, и
-    вызывающий отправляет сообщение без картинки.
+    право «фотографии»; без него VK отвечает ошибкой 15 — это VkError без
+    повтора, и вызывающий отправляет сообщение без картинки.
     """
-    server = await _request("photos.getMessagesUploadServer", {"peer_id": peer_id})
-    upload_url = server.get("upload_url") if isinstance(server, dict) else None
-    if not upload_url:
-        raise VkError("VK photos.getMessagesUploadServer: нет upload_url")
+    filename, mime_type = _detect_image_meta(image)
 
-    uploaded = await _post_upload(
-        upload_url,
-        files={"photo": ("card.png", image, "image/png")},
-        label="фото",
-    )
-    # Пустой photo ("[]") — VK файл не принял: не тот формат или размер.
-    if uploaded.get("photo") in (None, "", "[]"):
-        raise VkError("VK: сервер загрузки не принял фото")
+    async def _attempt() -> str:
+        server = await _request("photos.getMessagesUploadServer", {"peer_id": peer_id})
+        upload_url = server.get("upload_url") if isinstance(server, dict) else None
+        if not upload_url:
+            raise _RetryableUploadError("VK photos.getMessagesUploadServer: нет upload_url")
 
-    saved = await _request(
-        "photos.saveMessagesPhoto",
-        {"photo": uploaded["photo"], "server": uploaded.get("server"), "hash": uploaded.get("hash")},
-    )
-    if not isinstance(saved, list) or not saved:
-        raise VkError("VK photos.saveMessagesPhoto: пустой ответ")
-    photo = saved[0]
-    attachment = f"photo{photo['owner_id']}_{photo['id']}"
-    # access_key нужен, когда фото не публичное: без него адресат видит пустое вложение.
-    if photo.get("access_key"):
-        attachment += f"_{photo['access_key']}"
-    return attachment
+        uploaded = await _post_upload(
+            upload_url,
+            files={"photo": (filename, image, mime_type)},
+            label="фото",
+        )
+        # Пустой photo ("[]") — VK файл не принял или узел сбоит.
+        if uploaded.get("photo") in (None, "", "[]"):
+            detail = _upload_error_detail(uploaded)
+            suffix = f" ({detail})" if detail else ""
+            raise _RetryableUploadError(f"VK: сервер загрузки не принял фото{suffix}")
+
+        saved = await _request(
+            "photos.saveMessagesPhoto",
+            {
+                "photo": uploaded["photo"],
+                "server": uploaded.get("server"),
+                "hash": uploaded.get("hash"),
+            },
+        )
+        if not isinstance(saved, list) or not saved:
+            raise _RetryableUploadError("VK photos.saveMessagesPhoto: пустой ответ")
+        photo = saved[0]
+        attachment = f"photo{photo['owner_id']}_{photo['id']}"
+        # access_key нужен, когда фото не публичное: без него адресат видит пустое вложение.
+        if photo.get("access_key"):
+            attachment += f"_{photo['access_key']}"
+        return attachment
+
+    return await _retry_upload("фото", _attempt)
 
 
 async def upload_message_doc(
@@ -325,32 +379,38 @@ async def upload_message_doc(
     """Загрузить документ для сообщения в этот диалог; вернуть строку вложения.
 
     Три вызова: docs.getMessagesUploadServer → POST файла → docs.save.
-    Ключу сообщества нужно право «документы»; без него VK отвечает ошибкой 15 (VkError).
+    Ключу сообщества нужно право «документы»; без него VK отвечает ошибкой 15 (VkError без повтора).
     """
-    server = await _request(
-        "docs.getMessagesUploadServer", {"peer_id": peer_id, "type": "doc"}
-    )
-    upload_url = server.get("upload_url") if isinstance(server, dict) else None
-    if not upload_url:
-        raise VkError("VK docs.getMessagesUploadServer: нет upload_url")
 
-    uploaded = await _post_upload(
-        upload_url,
-        files={"file": (filename, content, mime_type)},
-        label="документа",
-    )
-    file_field = uploaded.get("file")
-    if not file_field:
-        raise VkError("VK: сервер загрузки не принял документ")
+    async def _attempt() -> str:
+        server = await _request(
+            "docs.getMessagesUploadServer", {"peer_id": peer_id, "type": "doc"}
+        )
+        upload_url = server.get("upload_url") if isinstance(server, dict) else None
+        if not upload_url:
+            raise _RetryableUploadError("VK docs.getMessagesUploadServer: нет upload_url")
 
-    saved = await _request("docs.save", {"file": file_field, "title": filename})
-    doc = _extract_saved_doc(saved)
-    if doc is None:
-        raise VkError("VK docs.save: пустой ответ")
-    attachment = f"doc{doc['owner_id']}_{doc['id']}"
-    if doc.get("access_key"):
-        attachment += f"_{doc['access_key']}"
-    return attachment
+        uploaded = await _post_upload(
+            upload_url,
+            files={"file": (filename, content, mime_type)},
+            label="документа",
+        )
+        file_field = uploaded.get("file")
+        if not file_field:
+            detail = _upload_error_detail(uploaded)
+            suffix = f" ({detail})" if detail else ""
+            raise _RetryableUploadError(f"VK: сервер загрузки не принял документ{suffix}")
+
+        saved = await _request("docs.save", {"file": file_field, "title": filename})
+        doc = _extract_saved_doc(saved)
+        if doc is None:
+            raise _RetryableUploadError("VK docs.save: пустой ответ")
+        attachment = f"doc{doc['owner_id']}_{doc['id']}"
+        if doc.get("access_key"):
+            attachment += f"_{doc['access_key']}"
+        return attachment
+
+    return await _retry_upload("документа", _attempt)
 
 
 def _extract_saved_doc(saved: Any) -> dict[str, Any] | None:
@@ -494,9 +554,9 @@ async def _request(
 ) -> Any:
     """Вызвать метод API и вернуть содержимое поля response.
 
-    Повторяет попытку на сетевом сбое, 5xx и коде 6 («слишком много
-    запросов в секунду») — на всём, что зависит от момента, а не от того,
-    что мы просим. Бросает VkError, когда попытки кончились.
+    Повторяет попытку на сетевом сбое, 5xx и временных кодах {1, 6, 10} —
+    на всём, что зависит от момента, а не от того, что мы просим. Бросает
+    VkError, когда попытки кончились.
     """
     http = client or _client()
     last_error: str = ""
@@ -521,10 +581,13 @@ async def _request(
 
                 code = error.get("error_code")
                 message = error.get("error_msg", "")
-                if code != ERROR_TOO_MANY:
+                if code not in RETRYABLE_ERRORS:
                     # Ошибка про сам запрос: негодный ключ, нет прав,
                     # спам-ограничение. Повтор ничего не изменит.
-                    raise VkError(f"VK {method}: ошибка {code} — {message}")
+                    raise VkError(
+                        f"VK {method}: ошибка {code} — {message}",
+                        code=code if isinstance(code, int) else None,
+                    )
                 last_error = f"ошибка {code} — {message}"
 
         # Растущая пауза: 0.5, 1, 2 секунды. Повторять сразу бессмысленно

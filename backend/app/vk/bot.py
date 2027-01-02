@@ -39,6 +39,8 @@ _BOLD = re.compile(r"\*\*(.+?)\*\*", re.DOTALL)
 
 _DEMO_ATTACHMENTS_KEY = "forecast_2027_demo"
 _DOC_CACHE_MAX = 500
+# Не больше двух одновременных загрузок в VK, чтобы не бить залпом по upload-серверам.
+_UPLOAD_CONCURRENCY = 2
 # Фото от сообщества с access_key переиспользуются между peer_id; документы —
 # по (peer_id, sha256, filename), чтобы не упереться в привязку docs.getMessagesUploadServer.
 _PHOTO_CACHE: dict[str, str] = {}
@@ -50,6 +52,8 @@ class _UploadResult:
     attachment: str | None
     doc_attached: bool
     used_cache: bool
+    used_env: bool = False
+    attachments_count: int = 0
     photo_keys: tuple[str, ...] = ()
     doc_key: tuple[int, str, str] | None = None
 
@@ -72,21 +76,15 @@ def _configured_demo_attachments() -> str | None:
     return cleaned or None
 
 
-def _env_demo_attachments(reply: Reply) -> _UploadResult | None:
-    """Готовые вложения витрины 2027 из .env, если заданы."""
+def _env_demo_items(reply: Reply) -> list[str] | None:
+    """Список готовых вложений витрины 2027 из .env, если заданы."""
     if reply.static_attachments_key != _DEMO_ATTACHMENTS_KEY:
         return None
     raw = _configured_demo_attachments()
     if not raw:
         return None
     items = [item.strip() for item in raw.split(",") if item.strip()]
-    if not items:
-        return None
-    return _UploadResult(
-        attachment=",".join(items),
-        doc_attached=any(item.startswith("doc") for item in items),
-        used_cache=False,
-    )
+    return items or None
 
 
 def _store_doc_cache(key: tuple[int, str, str], value: str) -> None:
@@ -238,20 +236,22 @@ async def _upload_attachments(
     *,
     bypass_cache: bool = False,
 ) -> _UploadResult:
-    """Загрузить вложения для Reply (параллельно, с кешем для статических демо-файлов).
+    """Загрузить вложения для Reply (до _UPLOAD_CONCURRENCY параллельно, с кешем и .env).
 
     Отказ по любому вложению не роняет ответ: без прав «фотографии»/«документы»
     у ключа сообщества (ошибка 15) сообщение уходит текстом, ошибка остаётся в логе.
     """
-    if not bypass_cache:
-        from_env = _env_demo_attachments(reply)
-        if from_env is not None:
-            return from_env
-
-    images: list[bytes] = []
-    if reply.image is not None:
-        images.append(reply.image)
-    images.extend(reply.images)
+    env_items = None if bypass_cache else _env_demo_items(reply)
+    used_env = env_items is not None
+    env_has_doc = bool(env_items) and any(item.startswith("doc") for item in env_items)
+    if env_items is not None and (env_has_doc or reply.document is None):
+        return _UploadResult(
+            attachment=",".join(env_items),
+            doc_attached=env_has_doc,
+            used_cache=False,
+            used_env=True,
+            attachments_count=len(env_items),
+        )
 
     cacheable = bool(reply.static_attachments_key)
     use_cache = cacheable and not bypass_cache
@@ -261,17 +261,31 @@ async def _upload_attachments(
     slots: list[tuple[str, Any, str | None]] = []
     tasks: list[Awaitable[str]] = []
     task_positions: list[int] = []
+    semaphore = asyncio.Semaphore(_UPLOAD_CONCURRENCY)
 
-    for image in images:
-        photo_key = hashlib.sha256(image).hexdigest() if cacheable else None
-        cached = _PHOTO_CACHE.get(photo_key) if (use_cache and photo_key) else None
-        idx = len(slots)
-        slots.append(("photo", photo_key, cached))
-        if cached is not None:
-            used_cache = True
-        else:
-            tasks.append(api.upload_message_photo(peer_id, image))
-            task_positions.append(idx)
+    async def _bounded(coro: Awaitable[str]) -> str:
+        async with semaphore:
+            return await coro
+
+    if env_items is not None:
+        # Гибридный режим: в .env лежат только фото, документ дозагружаем ниже.
+        for item in env_items:
+            slots.append(("env_photo", None, item))
+    else:
+        images: list[bytes] = []
+        if reply.image is not None:
+            images.append(reply.image)
+        images.extend(reply.images)
+        for image in images:
+            photo_key = hashlib.sha256(image).hexdigest() if cacheable else None
+            cached = _PHOTO_CACHE.get(photo_key) if (use_cache and photo_key) else None
+            idx = len(slots)
+            slots.append(("photo", photo_key, cached))
+            if cached is not None:
+                used_cache = True
+            else:
+                tasks.append(_bounded(api.upload_message_photo(peer_id, image)))
+                task_positions.append(idx)
 
     if reply.document is not None:
         doc = reply.document
@@ -287,8 +301,13 @@ async def _upload_attachments(
             used_cache = True
         else:
             tasks.append(
-                api.upload_message_doc(
-                    peer_id, doc.content, filename=doc.filename, mime_type=doc.mime_type
+                _bounded(
+                    api.upload_message_doc(
+                        peer_id,
+                        doc.content,
+                        filename=doc.filename,
+                        mime_type=doc.mime_type,
+                    )
                 )
             )
             task_positions.append(idx)
@@ -325,7 +344,7 @@ async def _upload_attachments(
             if cacheable and isinstance(key, str):
                 _PHOTO_CACHE[key] = value
                 used_photo_keys.append(key)
-        else:
+        elif kind == "doc":
             doc_attached = True
             if cacheable and isinstance(key, tuple):
                 _store_doc_cache(key, value)
@@ -335,9 +354,33 @@ async def _upload_attachments(
         attachment=",".join(attachments) if attachments else None,
         doc_attached=doc_attached,
         used_cache=used_cache,
+        used_env=used_env,
+        attachments_count=len(attachments),
         photo_keys=tuple(used_photo_keys),
         doc_key=used_doc_key,
     )
+
+
+async def _log_demo_sent(user_id: int, upload: _UploadResult) -> None:
+    """Записать факт доставки витрины 2027 (без ПДн и без падения диалога)."""
+    try:
+        async with get_sessionmaker()() as session:
+            await events.log(
+                session,
+                events.F2027_DEMO_SENT,
+                user_id=user_id,
+                doc_attached=upload.doc_attached,
+                used_env=upload.used_env,
+                attachments_count=upload.attachments_count,
+            )
+            await session.commit()
+    except Exception as error:  # noqa: BLE001 — сбой аналитики не должен ронять доставку
+        logger.warning(
+            "VK-бот: не записали событие %s user_id=%s error_type=%s",
+            events.F2027_DEMO_SENT,
+            user_id,
+            type(error).__name__,
+        )
 
 
 async def _send_replies(
@@ -373,9 +416,10 @@ async def _send_replies(
                     **extra,
                 )
             except api.VkError:
-                if upload.used_cache and index == 0 and not retried_fresh:
+                if (upload.used_cache or upload.used_env) and index == 0 and not retried_fresh:
                     logger.warning(
-                        "VK-бот: кеш вложений отклонён, перезагружаем user_id=%s", user_id
+                        "VK-бот: кеш/env вложений отклонён, перезагружаем user_id=%s",
+                        user_id,
                     )
                     _invalidate_cache(upload)
                     upload = await _upload_attachments(
@@ -398,6 +442,8 @@ async def _send_replies(
                 return -1
             part_index += 1
             index += 1
+        if reply.static_attachments_key == _DEMO_ATTACHMENTS_KEY and user_id is not None:
+            await _log_demo_sent(user_id, upload)
     return part_index
 
 

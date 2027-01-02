@@ -222,6 +222,8 @@ BOT_COMMENT_NO_DM = "bot_comment_no_dm"
 # --- Прогноз на 2027 год (docs/forecast-2027-plan.md) ----------------------
 # Четыре ступени воронки; в props ref и is_gift / order_id (без ПДн).
 F2027_SHOWN = "f2027_shown"
+# Фактическая доставка витрины 2027: doc_attached, used_env, attachments_count.
+F2027_DEMO_SENT = "f2027_demo_sent"
 F2027_ORDER_CREATED = "f2027_order_created"
 F2027_PAID = "f2027_paid"
 F2027_DELIVERED = "f2027_delivered"

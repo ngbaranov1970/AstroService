@@ -36,9 +36,10 @@ REF_BROADCAST = "f2027_broadcast"
 DEMO_DIR = Path(__file__).resolve().parents[2] / "assets" / "forecast_2027" / "demo"
 DEMO_PDF_NAME = "Образец_Прогноз_2027_Звездочет.pdf"
 DEMO_ATTACHMENTS_KEY = "forecast_2027_demo"
+_DEMO_IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png"})
 
 # Кеш прочитанных с диска демо-файлов по сигнатуре (путь, имена, mtime_ns, размеры),
-# чтобы не перечитывать ~2.7 МБ при каждом показе витрины.
+# чтобы не перечитывать превью и PDF при каждом показе витрины.
 _demo_cache: tuple[Any, tuple[list[bytes], Document | None]] | None = None
 
 _GIFT_FROM_MAX = 80
@@ -57,13 +58,17 @@ STATES = frozenset(
 
 
 def _demo_paths() -> tuple[list[Path], Path | None]:
-    """Отобрать до 3 PNG-превью и PDF-образец в DEMO_DIR."""
-    png_paths = sorted(DEMO_DIR.glob("*.png"))[:3]
+    """Отобрать до 3 JPG/JPEG/PNG-превью и PDF-образец в DEMO_DIR."""
+    image_paths = [
+        p
+        for p in sorted(DEMO_DIR.iterdir())
+        if p.is_file() and p.suffix.lower() in _DEMO_IMAGE_EXTS
+    ][:3]
     pdf_path = DEMO_DIR / DEMO_PDF_NAME
     if not pdf_path.is_file():
         pdfs = sorted(DEMO_DIR.glob("*.pdf"))
         pdf_path = pdfs[0] if pdfs else None
-    return png_paths, pdf_path if (pdf_path is not None and pdf_path.is_file()) else None
+    return image_paths, pdf_path if (pdf_path is not None and pdf_path.is_file()) else None
 
 
 def _file_sig(path: Path) -> tuple[str, int, int] | None:
@@ -75,21 +80,21 @@ def _file_sig(path: Path) -> tuple[str, int, int] | None:
 
 
 def _load_demo_assets() -> tuple[list[bytes], Document | None]:
-    """Прочитать 3 PNG-превью и 10-стр. PDF-образец с кешем по сигнатуре файлов."""
+    """Прочитать до 3 JPG/PNG-превью и 10-стр. PDF-образец с кешем по сигнатуре файлов."""
     global _demo_cache
     if not DEMO_DIR.is_dir():
         return [], None
 
-    png_paths, pdf_path = _demo_paths()
-    png_sigs = tuple(_file_sig(p) for p in png_paths)
+    image_paths, pdf_path = _demo_paths()
+    image_sigs = tuple(_file_sig(p) for p in image_paths)
     pdf_sig = _file_sig(pdf_path) if pdf_path is not None else None
-    sig = (str(DEMO_DIR.resolve()), png_sigs, pdf_sig)
+    sig = (str(DEMO_DIR.resolve()), image_sigs, pdf_sig)
     if _demo_cache is not None and _demo_cache[0] == sig:
         cached_images, cached_doc = _demo_cache[1]
         return list(cached_images), cached_doc
 
     images: list[bytes] = []
-    for path in png_paths:
+    for path in image_paths:
         try:
             raw = path.read_bytes()
         except OSError:

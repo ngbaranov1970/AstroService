@@ -500,11 +500,28 @@ def test_recipient_key_distinguishes_different_recipients() -> None:
     assert f2027_service.recipient_key(a) != f2027_service.recipient_key(b)
 
 
+def test_demo_assets_supports_jpg_and_png(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """_demo_paths() и _load_demo_assets() берут до 3 файлов .jpg/.jpeg/.png по алфавиту."""
+    (tmp_path / "01_a.jpg").write_bytes(b"\xff\xd8jpg1")
+    (tmp_path / "02_b.JPEG").write_bytes(b"\xff\xd8jpg2")
+    (tmp_path / "03_c.png").write_bytes(b"\x89PNGpng3")
+    (tmp_path / "04_extra.jpg").write_bytes(b"\xff\xd8extra")
+    (tmp_path / "ignore.txt").write_bytes(b"nope")
+    monkeypatch.setattr(forecast_2027, "DEMO_DIR", tmp_path)
+
+    images, doc = forecast_2027._load_demo_assets()
+    assert images == [b"\xff\xd8jpg1", b"\xff\xd8jpg2", b"\x89PNGpng3"]
+    assert doc is None
+
+
 def test_real_demo_assets_present() -> None:
-    """Боевые демо-ассеты витрины 2027 лежат в DEMO_DIR и читаются корректно."""
+    """Боевые демо-ассеты витрины 2027: 3 сжатых JPEG (<450 КБ) и валидный PDF."""
     images, doc = forecast_2027._load_demo_assets()
     assert len(images) == 3
-    assert all(img.startswith(b"\x89PNG\r\n\x1a\n") for img in images)
+    assert all(img.startswith(b"\xff\xd8") for img in images)
+    assert sum(len(img) for img in images) < 450_000
     assert doc is not None
     assert doc.filename == forecast_2027.DEMO_PDF_NAME
     assert doc.content.startswith(b"%PDF-")
